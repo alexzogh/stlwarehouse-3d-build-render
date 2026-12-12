@@ -18,6 +18,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Check tracked signing files
+        run: ./tools/signing/Check-Repository.ps1
       - run: npm ci
       - run: npm test
       - run: npm run build

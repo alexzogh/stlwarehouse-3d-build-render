@@ -1,0 +1,12 @@
+{
+  "identities": [
+    {
+      "file": "studio-test-2026.cer",
+      "purpose": "self-signed Windows test builds",
+      "status": "active",
+      "thumbprint": "3A03DD8C6A32D1DC299025D9F48C88A16BE2308B",
+      "sha256": "E6BC8C2455E73E6780E1AE66C615CBF07270AD3F714024F88D77090D25B8754F",
+      "expiresUtc": "2028-12-12T18:50:04Z"
+    }
+  ]
+}

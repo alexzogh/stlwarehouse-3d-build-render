@@ -10,6 +10,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "build:dev": "tauri dev",
+    "build:release": "tauri build --no-sign",
+    "build:signed": "pwsh -NoProfile -File tools/signing/Build.ps1",
+    "verify:signatures": "pwsh -NoProfile -File tools/signing/Verify.ps1",
+    "release:validate": "pwsh -NoProfile -File tools/signing/Validate.ps1",
+    "release:prepare": "pwsh -NoProfile -File tools/signing/Build.ps1 -Qualify",
     "tauri": "tauri"
   },
   "dependencies": {

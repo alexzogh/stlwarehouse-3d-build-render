@@ -1,0 +1,57 @@
+name: Verify Windows signing
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to verify (for example v0.2.1)
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths: ['tools/signing/**', 'certificates/**', '.github/workflows/verify-release.yml']
+  schedule:
+    - cron: '25 14 1 * *'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check repository and active signing identity
+        shell: pwsh
+        run: |
+          ./tools/signing/Check-Repository.ps1
+          . ./tools/signing/Identity.ps1
+          $cert = Get-StudioIdentity
+          Test-StudioExpiration $cert
+          if ($cert.NotAfter -le (Get-Date).AddDays(180)) {
+            Write-Output "::warning::Rotate the local signing certificate before $($cert.NotAfter)"
+          }
+      - name: Check signed release files without running them or importing trust
+        if: github.event_name != 'schedule'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:TAG
+          if (!$tag) { $tag = gh release view --json tagName --jq .tagName }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected vMAJOR.MINOR.PATCH' }
+          $dir = Join-Path $env:RUNNER_TEMP 'studio-artifacts'
+          gh release download $tag --dir $dir --pattern '*.exe' --pattern '*.msi'
+          # The first self-signed release predates the manifest.
+          if ($tag -ne 'v0.2.1') {
+            gh release download $tag --dir $dir --pattern 'SHA256SUMS'
+          }
+          ./tools/signing/Test-Verification.ps1 -Directory $dir -Version $tag.Substring(1) -AllowRetired:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
+          "Verified all three signed Windows artifacts for $tag against the project certificate." >> $env:GITHUB_STEP_SUMMARY

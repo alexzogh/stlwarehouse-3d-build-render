@@ -2,7 +2,7 @@
 
 **From downloaded model to finished print.**
 
-[Windows x64 · Public release 0.2.1](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/tag/v0.2.1) · [Build from source](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION.md) · [AGPL-3.0](LICENSE)
+[Windows x64 · Public release 0.2.1](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.2.1) · [Build from source](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION.md) · [AGPL-3.0](LICENSE)
 
 STLWarehouse Studio is a free, open-source Windows application for people who print, customize, and share 3D models. Find a model in your collection, repair it, divide it into printable parts, and make matching product images without rebuilding the scene in another application. Open the finished parts in your slicer to set up the plate and generate printer instructions.
 
@@ -17,7 +17,7 @@ STLWarehouse Studio is a free, open-source Windows application for people who pr
 | [![Faceted sample mesh in Build](docs/screenshots/hero-build.png)](docs/screenshots/hero-build.png) | [![Raised honeycomb pattern on the sample mesh](docs/screenshots/texture-displacement.png)](docs/screenshots/texture-displacement.png) | [![Gold material under studio lighting](docs/screenshots/render-studio.png)](docs/screenshots/render-studio.png) |
 | **Build** lets you measure, repair, and reshape the part. | **Surface** adds relief that stays in the exported STL. | **Studio** changes the material and lighting while keeping the geometry intact. |
 
-Open any screenshot for a full-size view. [Download the same sample STL](https://github.com/alexzogh/stlwarehouse-3d-build-render/raw/refs/heads/main/public/models/suzanne.stl) to try it yourself.
+Open any screenshot for a full-size view. [Download the same sample STL](https://github.com/alexzogh/stlwarehouse_studio/raw/refs/heads/main/public/models/suzanne.stl) to try it yourself.
 
 ## What's new in 0.2.1
 
@@ -25,11 +25,11 @@ Open any screenshot for a full-size view. [Download the same sample STL](https:/
 - **Spend less time waiting on large models.** Rust handles solid operations, segmentation, mesh cleanup, simplification, wall sampling, and surface comparison. Unchanged geometry can reuse its compressed data on the next project save.
 - **Work through a folder of models.** The desktop library checks file contents and geometry for duplicates. Batch renders use a separate scene, track completed models, and support retry and resume.
 - **Export turntables with less intermediate storage.** Studio can stream frames to an installed FFmpeg encoder. The bundled WebAssembly encoder remains available when Studio cannot find a native executable.
-- **Upgrade on Windows.** The [automated Windows run](https://github.com/alexzogh/stlwarehouse-3d-build-render/actions/runs/48939419064) installed the published 0.1.1 MSI, upgraded it to 0.2.1, checked `.swh` registration, and tested removal of both MSI and NSIS installations.
+- **Upgrade on Windows.** The [automated Windows run](https://github.com/alexzogh/stlwarehouse_studio/actions/runs/48939419064) installed the published 0.1.1 MSI, upgraded it to 0.2.1, checked `.swh` registration, and tested removal of both MSI and NSIS installations.
 
 ## Get started
 
-**To install**, choose the [Windows download](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest) ending in `-setup.exe` for an interactive installation, `.msi` for Windows Installer, or `-portable.exe` to run without installing.
+**To install**, choose the [Windows download](https://github.com/alexzogh/stlwarehouse_studio/releases/latest) ending in `-setup.exe` for an interactive installation, `.msi` for Windows Installer, or `-portable.exe` to run without installing.
 
 **To build from source**, follow the [source build instructions](#build-from-source). The app targets 64-bit Windows with the Microsoft Edge WebView2 Runtime and a WebGL 2-capable graphics driver. Large meshes, high subdivision levels, and path tracing require more memory and GPU resources. Minimum hardware requirements have yet to be qualified.
 
@@ -138,13 +138,19 @@ To build for Windows, install Git, Node.js 24 with npm, Rust with the MSVC toolc
 Run these commands in PowerShell from a directory where you want a new checkout. If you already have the repository checked out, start at `npm ci` in the root of the repository.
 
 ```powershell
-git clone https://github.com/alexzogh/stlwarehouse-3d-build-render.git
-Set-Location stlwarehouse-3d-build-render
+git clone https://github.com/alexzogh/stlwarehouse_studio.git
+Set-Location stlwarehouse_studio
 npm ci
 npm run tauri -- dev
 ```
 
 Stop the development server with **Ctrl+C**. To build the Windows executable and both installers, run `npm run tauri -- build`. Find the executable under `src-tauri/target/release/` and the installers under `bundle/msi/` and `bundle/nsis/` inside that directory.
+
+### Verify downloads and prepare signed builds
+
+See [Windows release signing](SIGNING.md) to verify the portable EXE, setup EXE, and MSI against the [public test certificate](certificates/studio-test-2026.cer). Windows may still display a warning. Verification requires no change to your trusted roots.
+
+Maintainers can run `npm run release:prepare` on the signing PC to test, sign, timestamp, and verify a release candidate. Standard contributor builds remain unsigned. [View the latest signature checks](https://github.com/alexzogh/stlwarehouse_studio/actions/workflows/verify-release.yml).
 
 ### Run the checks
 

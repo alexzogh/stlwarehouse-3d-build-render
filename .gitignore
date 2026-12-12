@@ -29,3 +29,13 @@ public/models/textured-cube.glb
 Thumbs.db
 desktop.ini
 .DS_Store
+# Signing material and per-machine configuration. Only the public DER .cer is tracked.
+*.pfx
+*.p12
+*.pvk
+*.key
+*.pem
+certificates/private/
+local-signing.json
+tauri.signing.local.json
+.env.signing*

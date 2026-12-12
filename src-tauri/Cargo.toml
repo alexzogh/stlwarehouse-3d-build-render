@@ -1,6 +1,6 @@
 [package]
 name = "stlwarehouse-build-render"
-version = "0.1.0"
+version = "0.1.1"
 description = "STLWarehouse 3d build and render — Rust (Tauri 2) 3D model builder, renderer and texturizer"
 edition = "2021"
 authors = ["Rebuild"]

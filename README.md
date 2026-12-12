@@ -187,8 +187,10 @@ The Build sidebar is grouped into four sub-tabs: **Shape**, **Edit**,
   ffmpeg-core WASM.
 - **View presets:** save / load / delete the full render configuration
   (material, lighting, background, camera) as JSON.
-- **Batch folder:** load a folder of models and run *create image* and/or
-  *create 360* on every model, with progress and cancellation.
+- **Batch folder render:** point it at a folder of models and render the whole
+  set in one run — a supersampled **PNG** and/or a **360° turntable MP4** for
+  every model, with live progress and cancel. Outputs land next to the
+  sources, so a full catalog of product shots or turntables takes a few clicks.
 
 ## Texture — displacement + paint
 

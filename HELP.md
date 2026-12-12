@@ -391,7 +391,7 @@ subdivided so the detail lands on geometry. Export writes binary STL.
 - **Preview** applies the displacement live (undoable); **Cancel preview**
   reverts; **Export STL** writes the displaced mesh.
 
-## New in this release — 20 features
+## New in this release — 21 features
 
 ### 1. Multi-select
 - `Ctrl+click` (or `Cmd+click`) an object in the viewport **or** in the
@@ -501,6 +501,13 @@ subdivided so the detail lands on geometry. Export writes binary STL.
   find and run any view, shape, edit, print-prep, display or export action.
 - The **history timeline** (clock icon) lists every undoable step; click a
   row to rewind the scene to the state right after that step.
+
+### 21. Batch render — a whole folder at once
+- Point the **Batch folder** panel at a directory of models and render every
+  one in a single run: a supersampled **PNG** image and/or a **360° turntable
+  MP4** per model. Live progress, per-model status and cancel; outputs are
+  written next to the sources, so a full catalog of product shots or turntables
+  takes a few clicks.
 
 ## Keyboard shortcuts
 

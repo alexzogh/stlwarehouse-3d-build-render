@@ -56,8 +56,8 @@ if (!model.includes('x="5"') && !model.includes('x="5.0"')) {
   // Box A spans -0.5..0.5 units => -5..5 mm.
   throw new Error('vertices not scaled to mm (no x=5 found)');
 }
-// Color: box B has matColor 0xff8800 => displaycolor FF ff 88 00.
-if (!model.includes('displaycolor="FFFF8800"')) throw new Error('box B display color missing');
+// Color: box B has matColor 0xff8800 => displaycolor #FF8800.
+if (!model.includes('displaycolor="#FF8800"')) throw new Error('box B display color missing');
 if (!model.includes('pid="1"')) throw new Error('object B pid missing');
 // basematerials present.
 if (!model.includes('<basematerials')) throw new Error('basematerials missing');

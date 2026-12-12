@@ -43,6 +43,10 @@ export function listModelsInFolder(folder) {
   return invoke('list_models_in_folder', { folder });
 }
 
+export async function readModelBytes(path) {
+  return new Uint8Array(await invoke('read_model_bytes', { path }));
+}
+
 export function readModelFile(path) {
   return invoke('read_model_file', { path });
 }

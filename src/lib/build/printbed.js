@@ -4,10 +4,8 @@
 //
 // Coordinate conventions (same as nesting.js): the app is Y-up, the print bed
 // is the XZ plane at y=0, and a part's footprint is its XZ bounding-box
-// projection. The scene is unitless — models are normalized to ~2 units — so
-// the bed panel carries a "scene scale": how many millimetres one scene unit
-// represents (default 10 mm). Bed sizes are given in mm and converted to
-// scene units for rendering and fit checks.
+// projection. New scenes default to millimeters. Legacy scenes may use a
+// different scale, which the print tools share.
 import * as THREE from 'three';
 
 // Common FDM printer beds, width x depth in millimetres.

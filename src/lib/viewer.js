@@ -229,12 +229,10 @@ export class Viewer {
     this._lastFrameTime = now;
 
     if (this.autoRotate && this.model) {
-      const delta = this.autoRotateSpeed * 0.01;
-      if (this.autoRotateAxis === 'z') {
-        this.model.rotation.z += delta;
-      } else {
-        this.model.rotation.y += delta;
-      }
+      // Orbit the camera so inspection never changes printable transforms.
+      const axis = this.autoRotateAxis === 'z' ? new THREE.Vector3(0,0,1) : new THREE.Vector3(0,1,0);
+      this.camera.position.sub(this.controls.target)
+        .applyAxisAngle(axis, -this.autoRotateSpeed * 0.01).add(this.controls.target);
     }
     for (const h of this.selectionHelpers) h.update();
     this.controls.update();

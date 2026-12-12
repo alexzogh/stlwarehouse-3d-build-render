@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { faceStats } from './overhang.js';
 import { bakeWorldGeometry } from './boolean-bake.js';
-import { triangleCount, vertexCount, edgeStats } from './meshops.js';
+import { triangleCount, vertexCount, edgeStats, weldVertices } from './meshops.js';
 import { footprintOf, bedFit } from './printbed.js';
 
 // PLA density g/cm³ and a 1.75 mm filament cross-section (mm²).
@@ -131,6 +131,9 @@ export function analyzeObject(object, options = {}) {
   }
 
   // Mesh health.
+  // STL triangle soup and material seams duplicate vertices even on closed solids.
+  // Weld the disposable analysis copy before counting shared edges.
+  weldVertices(worldGeo, 1e-6);
   const edges = edgeStats(worldGeo);
 
   // Stability: centre-of-mass height vs the smaller footprint half-dimension.

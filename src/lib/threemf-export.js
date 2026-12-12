@@ -7,7 +7,7 @@
 //   3D/3dmodel.model      — the mesh data (vertices/triangles per object)
 //
 // Conventions:
-//   - The scene is unitless; the package declares unit="millimeter" and every
+//   - Scenes default to millimeters. The package declares unit="millimeter" and every
 //     vertex is scaled by `mmPerUnit` (shared with the print-bed / report
 //     panels) so exported parts come out at real-world size.
 //   - Each top-level scene object becomes one <object>; its child meshes are
@@ -59,7 +59,7 @@ function meshArrays(mesh, scale) {
     indices = new Array(pos.count);
     for (let i = 0; i < pos.count; i++) indices[i] = i;
   }
-  return { positions, indices };
+  return { positions, indices, paint: g.getAttribute('color') };
 }
 
 // Merge several meshArrays into one (offsetting indices).
@@ -106,13 +106,23 @@ function buildModelXml(objects, mmPerUnit, withColors) {
   const resources = [];
   const buildItems = [];
   let objectId = 2;
-  let materialId = 0;
+  const palette = new Map();
   let vertexCount = 0;
   let triangleCount = 0;
   const colors = [];
 
   const matLines = []; // basematerials entries
   const objectLines = [];
+
+  function materialIndex(color) {
+    if (!palette.has(color)) {
+      const index = palette.size;
+      palette.set(color, index);
+      const rgb = '#' + color.toString(16).padStart(6, '0').toUpperCase();
+      matLines.push(`<base name="mat${index}" displaycolor="${rgb}"/>`);
+    }
+    return palette.get(color);
+  }
 
   for (const obj of objects) {
     obj.updateWorldMatrix(true, true);
@@ -129,11 +139,9 @@ function buildModelXml(objects, mmPerUnit, withColors) {
     let pidAttr = '';
     if (color != null) {
       // ARGB display colour (3MF uses alpha-first hex).
-      const rgb = '#' + color.toString(16).padStart(6, '0').toUpperCase();
-      matLines.push(`<base name="mat${materialId}" displaycolor="${rgb}"/>`);
-      pidAttr = ` pid="1" pindex="${materialId}"`;
+      pidAttr = ` pid="1" pindex="${materialIndex(color)}"`;
       colors.push({ objectId, color: '#' + color.toString(16).padStart(6, '0') });
-      materialId++;
+
     }
 
     const vLines = [];
@@ -141,8 +149,22 @@ function buildModelXml(objects, mmPerUnit, withColors) {
       vLines.push(`<vertex x="${fmt(positions[i])}" y="${fmt(positions[i + 1])}" z="${fmt(positions[i + 2])}"/>`);
     }
     const tLines = [];
-    for (let i = 0; i < indices.length; i += 3) {
-      tLines.push(`<triangle v1="${indices[i]}" v2="${indices[i + 1]}" v3="${indices[i + 2]}"/>`);
+    const sample = new THREE.Color();
+    const vertex = new THREE.Color();
+    let i = 0;
+    for (const part of parts) {
+      for (let j = 0; j < part.indices.length; j += 3, i += 3) {
+        let paint = '';
+        if (withColors && part.paint) {
+          sample.setRGB(0,0,0);
+          for (let k = 0; k < 3; k++) {
+            sample.add(vertex.fromBufferAttribute(part.paint, part.indices[j+k]));
+          }
+          const index = materialIndex(sample.multiplyScalar(1/3).getHex());
+          paint = ` pid="1" p1="${index}"`;
+        }
+        tLines.push(`<triangle v1="${indices[i]}" v2="${indices[i + 1]}" v3="${indices[i + 2]}"${paint}/>`);
+      }
     }
     vertexCount += positions.length / 3;
     triangleCount += indices.length / 3;

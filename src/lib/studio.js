@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { installLibrary } from './library.js';
 import './studio.css';
+import { installInspector } from './inspector.js';
 import { installPublishing } from './publish.js';
 import { installWorkflows } from './workflows.js';
 
@@ -15,7 +16,8 @@ export function installStudio(context) {
       if (typeof result === 'string') message.textContent = result;
     } catch (error) {
       message.textContent = error.message;
-      console.error(error);
+    } finally {
+      if (message.textContent) message.scrollIntoView({ block: 'nearest' });
     }
   }
   function reveal(id) {
@@ -63,6 +65,7 @@ export function installStudio(context) {
   };
   new ResizeObserver(() => viewer._onResize()).observe($('canvas-container'));
   installPublishing(context, installWorkflows(context, run, reveal));
+  installInspector(context);
   installLibrary(context, run);
   describe();
 }

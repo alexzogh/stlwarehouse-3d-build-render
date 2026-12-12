@@ -132,12 +132,12 @@ function resolveColorContext(objData, colorGroups, baseMaterials) {
     objectColor: objData.objectColor,
     vertexColorsFor(tri) {
       const out = [];
-      const ps = [tri.p1, tri.p2, tri.p3];
+      const ps = [tri.p1, tri.p2 ?? tri.p1, tri.p3 ?? tri.p1];
       const pids = [tri.pid1, tri.pid2, tri.pid3];
       for (let i = 0; i < 3; i++) {
         let c = null;
         const p = ps[i] != null ? parseInt(ps[i], 10) : NaN;
-        if (!isNaN(p) && objColorGroup && objColorGroup[p - 1]) c = objColorGroup[p - 1];
+        if (!isNaN(p)) c = objColorGroup?.[p] || objBaseMats?.[p]?.color;
         if (!c) {
           const pv = pids[i] != null ? parseInt(pids[i], 10) : NaN;
           if (!isNaN(pv) && objBaseMats && objBaseMats[pv - 1]) c = objBaseMats[pv - 1].color;
@@ -302,6 +302,9 @@ export function parseThreeMF(data) {
       }));
 
       const colorEl = child(obj, 'color');
+      const pid = obj.getAttribute('pid');
+      const pindex = obj.getAttribute('pindex');
+      const base = baseMaterials.get(pid)?.[pindex]?.color || colorGroups.get(pid)?.[pindex];
       const oid = id != null ? String(id) : null;
       if (oid != null) {
         objects.set(oid, {
@@ -311,7 +314,7 @@ export function parseThreeMF(data) {
           name: obj.getAttribute('name') || '',
           vertices,
           triangles,
-          objectColor: colorEl ? parseColor(colorEl.getAttribute('color')) : null,
+          objectColor: colorEl ? parseColor(colorEl.getAttribute('color')) : base,
         });
       }
     }

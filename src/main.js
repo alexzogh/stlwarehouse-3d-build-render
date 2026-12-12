@@ -6,7 +6,7 @@ import { MaterialManager, MaterialModes, PBRPresets, listMaterialPresets } from 
 import { LightingManager, LIGHTING_PRESETS } from './lib/lighting.js';
 import { BackgroundManager, BackgroundTypes } from './lib/background.js';
 import { takeScreenshot, create360Video, render360Video } from './lib/export.js';
-import { runBatch } from './lib/batch.js';
+import { runBatch, prepareBatch, batchHistory } from './lib/batch.js';
 import { SceneManager, captureScene, restoreScene } from './lib/scene.js';
 import { PrimitiveTypes, makePrimitive } from './lib/build/primitives.js';
 import { booleanObjects, CSG } from './lib/build/boolean.js';
@@ -46,7 +46,7 @@ import {
   simplifyGeometry, compactGeometry, reorderGeometry, optimizeGeometry,
 } from './lib/build/meshkernel.js';
 import { build3MF } from './lib/threemf-export.js';
-import { serializeProject, loadProjectIntoViewer } from './lib/project.js';
+import { serializeProject, compressProject, loadProjectIntoViewer } from './lib/project.js';
 // Feature batch 2: pure-logic modules (wired further down). Aliases resolve
 // the two name collisions with extrude.js (heightmapToSolid) and threads.js
 // (FIT_CLASSES).
@@ -84,7 +84,7 @@ import './lib/help.js';
 import {
   getCliArgs, logFromFrontend, saveDiag, openUrl,
   listPresets, loadPreset, savePreset, deletePreset,
-  listModelsInFolder, readModelFile, base64ToUint8Array, uint8ArrayToBase64,
+  listModelsInFolder, readModelFile, readModelBytes, base64ToUint8Array, uint8ArrayToBase64,
   pickFolder, pickModelFile, pickImageFile, saveOutputFile,
   pickProjectFile, readProjectFile, saveAutosave, loadAutosave, hasAutosave, clearAutosave,
 } from './lib/tauri.js';
@@ -107,7 +107,14 @@ const transformControls = new TransformControls(viewer.camera, viewer.renderer.d
 transformControls.setSize(0.8);
 viewer.scene.add(transformControls.getHelper());
 let gizmoMode = 'translate';
+let beforeTransform;
 transformControls.addEventListener('dragging-changed', (e) => {
+  if (e.value) beforeTransform = captureScene(viewer);
+  else if (beforeTransform) {
+    sceneManager.history.push(beforeTransform, 'Transform');
+    beforeTransform = null;
+    sceneManager.finishBatch();
+  }
   viewer.controls.enabled = !e.value;
 });
 transformControls.addEventListener('objectChange', () => {
@@ -435,8 +442,7 @@ function applySourceMaterialDefault(filename) {
 async function loadModelFromPath(path) {
   setStatus($('model-info'), 'Loading…');
   try {
-    const b64 = await readModelFile(path);
-    const bytes = base64ToUint8Array(b64);
+    const bytes = await readModelBytes(path);
     const name = path.split(/[\\/]/).pop();
     await viewer.loadModel(bytes.buffer, name);
     currentModelName = name;
@@ -489,16 +495,25 @@ async function addModelToScene(file) {
 // Wire: model panel
 // ---------------------------------------------------------------------------
 $('btn-open-file').addEventListener('click', async () => {
+  if (!inTauri) return chooseModel(loadModelFromFile);
   const path = await pickModelFile();
   if (path) await loadModelFromPath(path);
 });
 
+function chooseModel(load) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.stl,.obj,.glb,.3mf';
+  input.onchange = () => { if (input.files[0]) load(input.files[0]); };
+  input.click();
+}
+
 $('btn-add-file').addEventListener('click', async () => {
+  if (!inTauri) return chooseModel(addModelToScene);
   const path = await pickModelFile();
   if (!path) return;
   try {
-    const b64 = await readModelFile(path);
-    const bytes = base64ToUint8Array(b64);
+    const bytes = await readModelBytes(path);
     await addModelToScene({ name: baseName(path), arrayBuffer: async () => bytes.buffer });
     addRecentFile(path); // feature: recent files
   } catch (e) {
@@ -516,7 +531,11 @@ $('btn-open-folder').addEventListener('click', async () => {
     setStatus($('batch-status'), 'No models found in folder', true);
     return;
   }
-  await loadModelFromPath(models[0].path);
+  activateSection('render');
+  const panel = $('btn-batch-run').closest('details');
+  panel.open = true;
+  panel.scrollIntoView();
+  setStatus($('batch-status'), models.length + ' models ready');
 });
 
 $('auto-rotate').addEventListener('change', (e) => {
@@ -588,7 +607,7 @@ viewer.renderer.domElement.addEventListener('pointerup', (e) => {
   // Paint mode (feature: intelligent paint): viewport clicks paint the
   // intelligently determined region under the cursor instead of selecting.
   if ($('paint-enabled').checked) {
-    const hits = raycaster.intersectObjects(viewer.getObjects(), true);
+    const hits = raycaster.intersectObjects(viewer.getObjects().filter(obj => obj.visible), true);
     const hit = hits.find((h) => h.face && h.object.isMesh);
     if (!hit) return;
     // Skip locked / hidden objects (same rule as selection picking).
@@ -621,7 +640,7 @@ viewer.renderer.domElement.addEventListener('pointerup', (e) => {
 
   // Normal selection picking.
   if (measureTool.mode) return; // measure tool handles its own clicks
-  const hits = raycaster.intersectObjects(viewer.getObjects(), true);
+  const hits = raycaster.intersectObjects(viewer.getObjects().filter(obj => obj.visible), true);
   if (!hits.length) {
     // Ctrl+click on empty space keeps the selection (standard multi-select).
     if (!(e.ctrlKey || e.metaKey)) viewer.setSelected(null);
@@ -1068,7 +1087,13 @@ function projectFields() {
 function projectBytes() {
   const settings = Object.fromEntries(projectFields().map(el =>
     [el.id, el.type === 'checkbox' ? el.checked : el.value]));
-  return serializeProject(viewer, { mmPerUnit: bedMmPerUnit(), settings });
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  const image = viewer.renderer.domElement;
+  canvas.height = Math.max(1,Math.round(256 * image.height / (image.width || 1)));
+  viewer._render();
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  return compressProject(viewer, { mmPerUnit: bedMmPerUnit(), settings, thumbnail: canvas.toDataURL('image/webp') });
 }
 function restoreProject(bytes) {
   return loadProjectIntoViewer(viewer, bytes, { restore(meta) {
@@ -1079,7 +1104,7 @@ function restoreProject(bytes) {
       else el.value = value;
     }
     $('bed-mm-per-unit').value = meta.mmPerUnit ?? 10;
-    $('raft-mm-per-unit').value = meta.mmPerUnit ?? 10;
+    $('raft-mm-per-unit').value = $('thread-scale').value = meta.mmPerUnit ?? 10;
     refreshBed();
     refreshAll().catch(console.error);
   } });
@@ -1093,7 +1118,7 @@ $('btn-project-save').addEventListener('click', async () => {
     if (!sceneManager.list().length) return setStatus($('project-status'), 'Scene is empty', true);
     setStatus($('project-status'), 'Saving…');
     const savedRevision = revision;
-    const bytes = projectBytes();
+    const bytes = await projectBytes();
     const saved = await saveBytes(bytes, 'project.swh');
     if (saved && revision === savedRevision) projectDirty = false;
     setStatus($('project-status'), saved ? `Saved: ${saved}` : 'Cancelled');
@@ -1104,7 +1129,23 @@ $('btn-project-save').addEventListener('click', async () => {
 
 $('btn-project-open').addEventListener('click', async () => {
   try {
-    if (!inTauri) return setStatus($('project-status'), 'Opening .swh needs the desktop app', true);
+    if (!inTauri) {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.swh';
+      input.onchange = async () => {
+        const file = input.files[0];
+        if (!file) return;
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          sceneManager.mutate(() => restoreProject(bytes), 'Open project');
+          projectDirty = false;
+          setStatus($('project-status'), 'Opened ' + file.name);
+        } catch (error) { setStatus($('project-status'), error.message, true); }
+      };
+      input.click();
+      return;
+    }
     const path = await pickProjectFile();
     if (!path) return;
     setStatus($('project-status'), 'Opening…');
@@ -1126,7 +1167,7 @@ function startAutosave() {
     if (!sceneManager.list().length) return;
     try {
       const savedRevision = revision;
-      const bytes = projectBytes();
+      const bytes = await projectBytes();
       await saveAutosave(uint8ArrayToBase64(bytes));
       if (revision === savedRevision) projectDirty = false;
       setStatus($('project-status'), 'Autosaved');
@@ -1168,7 +1209,7 @@ function threadSelectedSize() {
 }
 
 function threadMmPerUnit() {
-  return Math.min(1000, Math.max(0.1, parseFloat($('thread-scale').value) || 10));
+  return Math.min(1000, Math.max(0.1, parseFloat($('thread-scale').value) || 1));
 }
 
 $('thread-type').addEventListener('change', () => {
@@ -1280,7 +1321,15 @@ $('bed-preset').addEventListener('change', () => {
 });
 $('bed-width').addEventListener('input', refreshBed);
 $('bed-depth').addEventListener('input', refreshBed);
-$('bed-mm-per-unit').addEventListener('input', refreshBed);
+for (const id of ['bed-mm-per-unit','thread-scale','raft-mm-per-unit']) {
+  $(id).addEventListener('input', () => {
+    if (!$(id).checkValidity() || !$(id).value) return;
+    for (const peer of ['bed-mm-per-unit','thread-scale','raft-mm-per-unit']) $(peer).value = $(id).value;
+    refreshBed();
+    markEdited();
+    document.dispatchEvent(new Event('studio-selection'));
+  });
+}
 
 $('btn-bed-drop').addEventListener('click', () => {
   const obj = viewer.selected;
@@ -2779,7 +2828,16 @@ $('btn-batch-folder').addEventListener('click', async () => {
   }
 });
 
+function showBatchHistory() {
+  $('batch-history').textContent = batchHistory().map(job => {
+    const states = Object.values(job.items);
+    return [new Date(job.started).toLocaleString(), job.output,
+      states.filter(s => s === 'done').length + ' done, ' + states.filter(s => s === 'failed').length + ' failed'].join('\n');
+  }).join('\n\n') || 'No batches yet';
+}
+showBatchHistory();
 $('btn-batch-run').addEventListener('click', async () => {
+  const folder = batchFolder;
   if (!batchFolder) return setStatus($('batch-status'), 'Choose a folder first', true);
   const actions = Array.from($('batch-actions').selectedOptions).map((o) => o.value);
   if (actions.length === 0) return setStatus($('batch-status'), 'Select at least one action', true);
@@ -2807,15 +2865,17 @@ $('btn-batch-run').addEventListener('click', async () => {
     const batchBackground = new BackgroundManager(batchViewer.scene);
     batchViewer.setMaterialProvider(batchMaterials.getProvider());
     await applyAppearance(batchViewer, batchMaterials, batchLights, batchBackground);
-    const models = await listModelsInFolder(batchFolder);
-    total = models.length;
+    const videoOptions = videoOptionsFromUI();
+    const job = prepareBatch(folder, await listModelsInFolder(folder), actions, $('batch-mode').value,
+      [capturePresetState('batch'), videoOptions, batchViewer.importScale]);
+    total = job.models.length;
     setStatus($('batch-status'), `Running batch on ${total} model(s)…`);
 
-    const results = await runBatch({
-      folder: batchFolder,
+    await runBatch({
+      ...job, folder,
       actions,
       viewer: batchViewer,
-      videoOptions: videoOptionsFromUI(),
+      videoOptions,
       signal: batchAbort.signal,
       onModelStart: (model, i, n) => {
         text.textContent = `(${i + 1}/${n}) ${model.name}`;
@@ -2843,7 +2903,7 @@ $('btn-batch-run').addEventListener('click', async () => {
       setStatus($('batch-status'), `Batch cancelled (${done}/${total} done)`);
     } else {
       setStatus($('batch-status'),
-        `Batch complete: ${done - errors}/${total} succeeded, ${errors} failed. Outputs saved in ${batchFolder}`);
+        `Batch complete: ${done - errors}/${total} succeeded, ${errors} failed. Outputs saved in ${job.outputFolder}`);
     }
   } catch (e) {
     setStatus($('batch-status'), `Batch failed: ${e.message}`, true);
@@ -2853,6 +2913,7 @@ $('btn-batch-run').addEventListener('click', async () => {
     batchViewer?.dispose();
     container.remove();
     batchAbort = null;
+    showBatchHistory();
     setTimeout(() => show($('batch-progress'), false), 3000);
   }
 });
@@ -3508,7 +3569,10 @@ $('btn-export-glb').addEventListener('click', async () => {
   try {
     setStatus($('export-status'), 'Exporting GLB…');
     const exporter = new GLTFExporter();
-    const glb = await exporter.parseAsync(target, { binary: true });
+    const meters = new THREE.Group();
+    meters.scale.setScalar(bedMmPerUnit() / 1000);
+    meters.add(target.clone(true));
+    const glb = await exporter.parseAsync(meters, { binary: true });
     const bytes = new Uint8Array(glb);
     const saved = await saveBytes(bytes, `${exportBaseName(target)}.glb`);
     setStatus($('export-status'), saved ? `Saved: ${saved}` : 'Cancelled');
@@ -3704,7 +3768,7 @@ viewer.renderer.domElement.addEventListener('contextmenu', (e) => {
   );
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(ndc, viewer.camera);
-  const hits = raycaster.intersectObjects(viewer.getObjects(), true);
+  const hits = raycaster.intersectObjects(viewer.getObjects().filter(obj => obj.visible), true);
   let obj = null;
   for (const hit of hits) {
     let o = hit.object;
@@ -3978,7 +4042,7 @@ async function boot() {
 
 import { installStudio } from './lib/studio.js';
 installStudio({ viewer, sceneManager, projectBytes, restoreProject, saveBytes, activateSection,
-  bedMmPerUnit, icutBedSize, toRootLocal, refreshAll, markEdited, inTauri });
+  bedMmPerUnit, icutBedSize, toRootLocal, refreshAll, loadModelFromPath, inTauri });
 boot();
 
 // Debug hook for devtools / automated smoke tests.

@@ -11,7 +11,8 @@ let nextId = 1;
 // History — bounded snapshot stack
 // ---------------------------------------------------------------------------
 export class History {
-  constructor(limit = 25) {
+  constructor(limit = 25, maxBytes = 512 * 1024 * 1024) {
+    this.maxBytes = maxBytes;
     this.limit = limit;
     // Stack entries: { state, label, time }. Labels feed the undo timeline UI
     // (feature: command palette + history timeline).
@@ -25,7 +26,23 @@ export class History {
   // Push a snapshot of the current scene state with an optional label.
   push(state, label = 'Edit') {
     this.undoStack.push({ state, label: label || 'Edit', time: Date.now() });
-    if (this.undoStack.length > this.limit) this.undoStack.shift();
+    // Count shared snapshot buffers once. Always retain the newest edit.
+    const seen = new Set();
+    let bytes = 0;
+    for (let i = this.undoStack.length - 1; i >= 0; i--) {
+      for (const obj of this.undoStack[i].state.objects || []) {
+        for (const { geometry } of obj.meshes) {
+          if (seen.has(geometry)) continue;
+          seen.add(geometry);
+          bytes += geometry.index?.array.byteLength || 0;
+          for (const attr of Object.values(geometry.attributes)) bytes += attr.array.byteLength;
+        }
+      }
+      if (bytes > this.maxBytes || this.undoStack.length - i > this.limit) {
+        this.undoStack.splice(0, Math.min(i + 1, this.undoStack.length - 1));
+        break;
+      }
+    }
     this.redoStack.length = 0;
   }
 
@@ -164,6 +181,7 @@ export function restoreScene(viewer, state) {
 
     for (const m of snap.meshes) {
       const current = m.mesh.geometry;
+      if (current && snapshotGeometry(current) === m.geometry) continue;
       const restored = m.geometry.clone();
       if (current && current !== restored) current.dispose();
       m.mesh.geometry = restored;

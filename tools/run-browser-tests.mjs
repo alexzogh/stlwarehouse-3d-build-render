@@ -8,6 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
 
 const tests = [
+  'studio-browser-test.mjs',
   'smoke-test.mjs',
   'tools/sidebar-features-test.mjs',
   'tools/features20-test.mjs',

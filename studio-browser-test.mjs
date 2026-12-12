@@ -21,6 +21,7 @@ try {
   await page.setViewport({ width: 800, height: 600 });
   await page.goto(process.env.STUDIO_URL || 'http://localhost:4174');
   await page.waitForFunction(() => !!window.__psv);
+  if (process.env.STUDIO_SCREEN) await page.screenshot({path:process.env.STUDIO_SCREEN});
   assert.equal(await page.$$eval('#journeys button', buttons => buttons.length), 6);
   for (const name of ['library','print','texture','render','build']) {
     await page.click('[data-section="' + name + '"]');
@@ -77,13 +78,80 @@ try {
   assert.ok(files['images/iso.png'].length > 5000);
   assert.ok(files['print/assembly.3mf'].length > 100);
   assert.equal(new TextDecoder().decode(files['LICENSE.txt']), 'Test license');
-  console.log('Verified publishing archive');
+  const paint = await page.evaluate(async data => {
+    const { viewer } = window.__psv;
+    const { object } = await viewer.parseModelData(Uint8Array.from(data).buffer, 'assembly.3mf');
+    const colors = object.children[0].geometry.getAttribute('color');
+    return [colors.count,new Set(colors.array).size];
+  },Array.from(files['print/assembly.3mf']));
+  assert.ok(paint[0] > 0 && paint[1] > 1);
+  console.log('Verified publishing archive and 3MF paint round trip');
   if (process.env.TEST_TRACE) {
     assert.match(await tool('Path trace ISO view to PNG'), /Saved/);
     const png = await download('studio.png');
     assert.equal(png.toString('ascii',1,4),'PNG');
     console.log('Verified traced PNG',png.length);
   }
+  const desktop = await browser.newPage();
+  desktop.on('pageerror', error => errors.push(error.message));
+  await desktop.evaluateOnNewDocument(() => {
+    window.outputs = [];
+    window.__TAURI_INTERNALS__ = {
+      async invoke(command,args) {
+        switch (command) {
+          case 'pick_folder': return 'sample';
+          case 'list_presets': return [];
+          case 'list_models_in_folder':
+            return ['box.stl','second.stl'].map(name => ({name, path:name, modifiedMs:1, size:684}));
+          case 'read_model_bytes': {
+            if (args.path === 'second.stl' && !window.retry) throw Error('Simulated read failure');
+            const { THREE, texture } = window.__psv;
+            return texture.objectToBinarySTL(new THREE.Mesh(new THREE.BoxGeometry(50,10,20))).buffer;
+          }
+          case 'save_batch_output':
+            window.outputs.push([args.folder,args.fileName,args.dataBase64.length]);
+            return args.folder + '/' + args.fileName;
+          default: return null;
+        }
+      },
+    };
+  });
+  await desktop.goto(process.env.STUDIO_URL || 'http://localhost:4174');
+  await desktop.waitForFunction(() => !!window.__psv);
+  await desktop.evaluate(() => {
+    const { THREE, viewer } = window.__psv;
+    window.original = new THREE.Mesh(new THREE.BoxGeometry(3,4,5));
+    viewer.addObject(window.original,'Original',{fit:true});
+    document.getElementById('btn-open-folder').click();
+  });
+  await desktop.waitForFunction(() => document.getElementById('batch-status').textContent.includes('ready'));
+  for (const mode of ['new','retry','resume']) {
+    await desktop.evaluate(value => {
+      window.retry = value !== 'new';
+      document.getElementById('batch-mode').value = value;
+      document.getElementById('batch-actions').value = 'screenshot';
+      document.getElementById('btn-batch-run').click();
+    },mode);
+    await desktop.waitForFunction(() => !document.getElementById('btn-batch-run').disabled);
+    const state = await desktop.evaluate(() => ({
+      original: window.__psv.viewer.getObjects()[0] === window.original,
+      selected: window.__psv.viewer.selected === window.original,
+      status: document.getElementById('batch-status').textContent,
+      outputs: window.outputs,
+    }));
+    assert.ok(state.original && state.selected);
+    assert.equal(state.outputs.length, mode === 'new' ? 1 : 2, state.status);
+    assert.match(state.status, mode === 'resume' ? /No matching models/ : /Batch complete/);
+  }
+  await desktop.click('[data-section="library"]');
+  await desktop.evaluate(() => {
+    [...document.querySelectorAll('#section-library button')].find(b => b.textContent === 'Index a model folder').click();
+  });
+  await desktop.waitForFunction(() => document.getElementById('studio-message').textContent.includes('indexed'));
+  // Both tabs share IndexedDB. Expect the earlier saved project plus one indexed STL.
+  assert.equal(await desktop.$$eval('.library-card', els => els.length),2);
+  assert.match(await desktop.$eval('#studio-message', el => el.textContent),/1 duplicates/);
+  console.log('Verified folder indexing, duplicate detection, batch isolation, retry and resume with simulated desktop file I/O');
   assert.deepEqual(errors, []);
   console.log('Passed 800x600 workspaces, STL dimensions and local library round trip');
 } finally {

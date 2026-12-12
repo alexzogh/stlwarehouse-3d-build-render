@@ -12,6 +12,7 @@ pub struct ModelEntry {
     pub name: String,
     pub path: String,
     pub size: u64,
+    pub modified_ms: u64,
     pub ext: String,
 }
 
@@ -51,6 +52,10 @@ pub fn list_models_in_folder(folder: String) -> Result<Vec<ModelEntry>, String> 
                 name,
                 path: path.to_string_lossy().into_owned(),
                 size,
+                modified_ms: entry.metadata().ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_millis() as u64),
                 ext,
             });
         }
@@ -60,6 +65,15 @@ pub fn list_models_in_folder(folder: String) -> Result<Vec<ModelEntry>, String> 
 }
 
 /// Read a model file and return its contents as a base64 string.
+#[tauri::command]
+pub async fn read_model_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || fs::read(path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 pub fn read_model_file(path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);

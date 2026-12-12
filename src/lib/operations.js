@@ -3,7 +3,7 @@ import { bakeWorldGeometry } from './build/boolean-bake.js';
 import { hollowGeometry } from './build/hollow.js';
 import { autoRepairGeometry } from './build/repair-pipeline.js';
 import { voxelRemesh } from './build/voxel-remesh.js';
-import { smoothMesh } from './build/meshops.js';
+import { smoothMesh, weldVertices } from './build/meshops.js';
 import { planBedFitCuts, performSequentialCut } from './build/intelligent-cut.js';
 
 export function materialize(object) {
@@ -18,6 +18,7 @@ export const modifiers = {
     return g.scale(scale, scale, scale);
   },
   'Smooth (passes)': (g, value) => {
+    if (!g.index) weldVertices(g, 1e-6);
     smoothMesh(g, { iterations: Math.min(30, Math.ceil(value)) });
     return g;
   },

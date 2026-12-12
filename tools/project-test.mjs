@@ -63,21 +63,21 @@ const viewer = makeViewer();
 const collected = collectProject(viewer, { mmPerUnit: 12, bed: { presetId: 'ender3', w: 220, d: 220 } });
 console.log('collected objects:', collected.meta.objects.length, 'bins:', collected.bins.size);
 if (collected.meta.objects.length !== 2) throw new Error('expected 2 objects');
-if (collected.bins.size !== 2) throw new Error('expected 2 geometry bins');
+if (collected.bins.size !== 6) throw new Error('expected 2 geometry bins plus normals and UVs');
 if (collected.meta.mmPerUnit !== 12) throw new Error('mmPerUnit not stored');
 if (collected.meta.format !== PROJECT_FORMAT) throw new Error('wrong format');
 
 // ObjB metadata preserved.
 const objB = collected.meta.objects.find((o) => o.name === 'ObjB');
-if (objB.matColor !== 0x00ff88) throw new Error('matColor not stored');
-if (!objB.locked) throw new Error('locked not stored');
-if (Math.abs(objB.position[0] - 3) > 1e-6) throw new Error('position not stored');
+if (objB.tree.object.userData.matColor !== 0x00ff88) throw new Error('matColor not stored');
+if (!objB.tree.object.userData.locked) throw new Error('locked not stored');
+if (Math.abs(objB.tree.object.matrix[12] - 3) > 1e-6) throw new Error('position not stored');
 
 // --- zip round-trip ---
 const zip = buildProjectZip(collected);
 const parsed = parseProjectZip(zip);
 if (parsed.meta.objects.length !== 2) throw new Error('zip lost objects');
-if (parsed.bins.size !== 2) throw new Error('zip lost bins');
+if (parsed.bins.size !== 6) throw new Error('zip lost bins');
 
 // --- rebuild objects and verify geometry + transforms ---
 const groups = objectsFromProject(parsed);

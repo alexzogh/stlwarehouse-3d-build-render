@@ -1,3 +1,4 @@
+import { weldVertices } from './meshops.js';
 // Lithophane generator: turns an image into a backlit plate whose thickness
 // follows the image luminance (dark pixels = thick = opaque when lit).
 // Options: min/max thickness, X/Y curvature, border frame, invert, keychain
@@ -183,7 +184,18 @@ export function lithophaneOnSurface(geometry, imageData, options = {}) {
   // before displacing. Imported STL/OBJ are unshared per-triangle vertices;
   // displacing them tears the surface into jagged scars (same fix as the
   // texture engine). Welding first makes the relief continuous.
-  repairMesh(geo);
+  // With subdivision off preserve vertex order, colors, UVs and seams.
+  // Average coincident normals on a temporary welded copy to prevent cracks.
+  if (options.subdivide === false) {
+    const welded = geo.clone();
+    weldVertices(welded);
+    const normals = new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3);
+    for (let i = 0; i < welded.index.count; i++) {
+      normals.copyAt(geo.index ? geo.index.getX(i) : i, welded.attributes.normal, welded.index.getX(i));
+    }
+    geo.setAttribute('normal', normals);
+    welded.dispose();
+  } else repairMesh(geo);
   geo.computeBoundingBox();
   const diag = geo.boundingBox.getSize(new THREE.Vector3()).length() || 1;
 

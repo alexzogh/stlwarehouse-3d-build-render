@@ -8,6 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
 
 const tests = [
+  'studio-test.mjs',
   'tools/batch2-test.mjs',
   'tools/threads-test.mjs',
   'tools/meshkernel-test.mjs',

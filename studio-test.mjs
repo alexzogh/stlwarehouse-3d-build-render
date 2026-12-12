@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { unzipSync, strFromU8 } from 'fflate';
-import { captureScene } from './src/lib/scene.js';
+import { captureScene, History } from './src/lib/scene.js';
 import { build3MF } from './src/lib/threemf-export.js';
 import { serializeProject, parseProjectZip, objectsFromProject, encodeGeometryBin } from './src/lib/project.js';
 
@@ -37,6 +37,10 @@ for (const [axis, size] of [['x',100], ['y',40], ['z',30]]) {
 assert.match(xml, /<object id="2" type="model" pid="1" pindex="0"/);
 assert.match(xml, /displaycolor="#[0-9A-F]{6}"/);
 const snapshot = () => captureScene(viewer).objects[0].meshes[0].geometry;
+const history = new History(25,1);
+history.push(captureScene(viewer));
+history.push(captureScene(viewer));
+assert.equal(history.undoStack.length,1);
 const original = snapshot();
 root.position.x++;
 assert.equal(snapshot(), original);

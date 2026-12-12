@@ -2030,6 +2030,14 @@
                   <option value="screenshot" selected>Create image</option>
                 </select>
               </label>
+              <label class="field">Run mode
+                <select id="batch-mode">
+                  <option value="new">New output folder</option>
+                  <option value="resume">Resume unfinished models</option>
+                  <option value="retry">Retry failed models</option>
+                </select>
+              </label>
+              <details><summary>Recent batches</summary><pre id="batch-history"></pre></details>
               <div id="batch-folder-info" class="model-info"></div>
               <div id="batch-progress" class="batch-progress hidden">
                 <div class="progress-bar"><div id="batch-progress-fill" class="progress-fill"></div></div>

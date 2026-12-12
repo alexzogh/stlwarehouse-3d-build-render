@@ -14,7 +14,7 @@ export function geometryToBinarySTL(geometry, matrix = null) {
   const bytes = new Uint8Array(buffer);
 
   // 80-byte header.
-  const header = 'STLWarehouse 3d build and render binary STL';
+  const header = 'STLWarehouse Studio binary STL';
   for (let i = 0; i < 79 && i < header.length; i++) {
     bytes[i] = header.charCodeAt(i);
   }
@@ -88,7 +88,7 @@ export function objectToBinarySTL(object) {
   const buffer = new ArrayBuffer(84 + total * 50);
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
-  const header = 'STLWarehouse 3d build and render binary STL';
+  const header = 'STLWarehouse Studio binary STL';
   for (let i = 0; i < 79 && i < header.length; i++) bytes[i] = header.charCodeAt(i);
   view.setUint32(80, total, true);
 

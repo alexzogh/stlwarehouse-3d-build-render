@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { Viewer } from './viewer.js';
+import { listModelsInFolder, readModelBytes, pickFolder } from './tauri.js';
+import { analyzeObject } from './build/printability.js';
 import { triangleCount } from './build/meshops.js';
 
 function database() {
@@ -12,11 +15,11 @@ function database() {
   });
 }
 
-export function installLibrary({ viewer, projectBytes, restoreProject, sceneManager, activateSection, bedMmPerUnit }, run) {
+export function installLibrary({ viewer, projectBytes, restoreProject, sceneManager, activateSection, bedMmPerUnit, inTauri, loadModelFromPath }, run) {
   const $ = id => document.getElementById(id);
   const search = $('library-search');
   const db = database();
-  async function update(card, bytes) {
+  async function update(card, bytes, refresh = true) {
     const tx = (await db).transaction(['cards', 'projects'], 'readwrite');
     tx.objectStore('cards').put(card, card.id);
     if (bytes) tx.objectStore('projects').put(bytes, card.id);
@@ -24,7 +27,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
       tx.oncomplete = resolve;
       tx.onabort = () => reject(tx.error);
     });
-    await list();
+    if (refresh) await list();
   }
   async function read(store, key) {
     const source = (await db).transaction(store).objectStore(store);
@@ -48,6 +51,11 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
       image.alt = '';
       open.append(image, card.name, document.createElement('br'), card.info, document.createElement('br'), card.tags);
       open.onclick = () => run(async () => {
+        if (card.path) {
+          await loadModelFromPath(card.path);
+          activateSection('build');
+          return;
+        }
         const data = await read('projects', card.id);
         sceneManager.mutate(() => restoreProject(data), 'Open library scene');
         activateSection('build');
@@ -62,7 +70,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
   }
   $('catalog').onclick = () => run(async () => {
     if (!viewer.getObjects().length) throw Error('Open a model first');
-    const bytes = projectBytes();
+    const bytes = await projectBytes();
     const size = new THREE.Box3().setFromObject(viewer.model).getSize(new THREE.Vector3());
     let triangles = 0;
     viewer.model.traverse(m => { if (m.isMesh && !m.userData.isEdgeOverlay) triangles += triangleCount(m.geometry); });
@@ -79,6 +87,83 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
       image: canvas.toDataURL('image/webp'), info, time: Date.now() }, bytes);
     return 'Saved locally';
   });
+  if (inTauri) {
+    const scan = document.createElement('button');
+    scan.className = 'btn';
+    scan.textContent = 'Index a model folder';
+    search.before(scan);
+    let scanning = false;
+    scan.onclick = () => {
+      if (scanning) {
+        scanning = false;
+        scan.disabled = true;
+        return;
+      }
+      run(async () => {
+        const folder = await pickFolder();
+        if (!folder) return;
+        const models = await listModelsInFolder(folder);
+        const cards = await read('cards');
+        const hashes = new Set(cards.map(c => c.hash));
+        const existing = new Map(cards.map(c => [c.path, c]));
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:-2000px;width:320px;height:240px';
+        document.body.append(host);
+        let stage;
+        let duplicates = 0, failed = 0, indexed = 0;
+        try {
+          scanning = true;
+          scan.textContent = 'Cancel indexing';
+          stage = new Viewer(host);
+          stage.init();
+          stage.renderer.setAnimationLoop(null);
+          stage.renderer.setPixelRatio(1);
+          stage.scene.add(new THREE.HemisphereLight(0xffffff,0x777799,2));
+          const light = new THREE.DirectionalLight(0xffffff,2);
+          light.position.set(4,6,3);
+          stage.scene.add(light);
+          stage.importScale = viewer.importScale;
+          for (const model of models) {
+            if (!scanning) break;
+            $('studio-message').textContent = 'Indexing ' + model.name;
+            try {
+              const bytes = await readModelBytes(model.path);
+              const digest = await crypto.subtle.digest('SHA-256',bytes);
+              const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
+              const old = existing.get(model.path);
+              if (hashes.has(hash) && !old) { duplicates++; continue; }
+              await stage.loadModel(bytes.buffer,model.name);
+              const report = analyzeObject(stage.model);
+              const image = await createImageBitmap(await stage.captureFrameSized(320,240));
+              const canvas = document.createElement('canvas');
+              canvas.width = 320;
+              canvas.height = 240;
+              canvas.getContext('2d').drawImage(image,0,0);
+              image.close();
+              const dimensions = Object.values(report.dims).map(v => v.toFixed(1)).join(' × ');
+              const info = dimensions + ' mm · ' + report.tris + ' tris · ' + report.edges.boundary + ' open edges';
+              await update({ id:old?.id || crypto.randomUUID(), name:model.name, path:model.path, hash,
+                tags:old?.tags || $('library-tags').value, favorite:old?.favorite || false,
+                time:Date.now(), info, image:canvas.toDataURL('image/webp') },null,false);
+              hashes.add(hash);
+              indexed++;
+            } catch (error) {
+              failed++;
+              if (error.name === 'QuotaExceededError') throw error;
+            }
+          }
+          return indexed + ' indexed · ' + duplicates + ' duplicates · ' + failed + ' failed';
+        } finally {
+          stage?.dispose();
+          host.remove();
+          scanning = false;
+          scan.disabled = false;
+          scan.textContent = 'Index a model folder';
+          await list();
+        }
+      });
+    };
+  }
   search.oninput = () => run(list);
   document.addEventListener('workspace', e => { if (e.detail === 'library') run(list); });
 }

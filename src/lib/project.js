@@ -14,7 +14,7 @@
 // This module is pure (no Tauri, no DOM) so it is unit-testable in Node; the
 // Tauri/autosave plumbing lives in main.js + the Rust commands.
 import * as THREE from 'three';
-import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
+import { zip, zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 
 export const PROJECT_FORMAT = 'swh-project';
 export const PROJECT_VERSION = 2;
@@ -33,24 +33,18 @@ export function encodeGeometryBin(geometry) {
   const vertexCount = pos.count;
   const indexCount = index ? index.count : vertexCount;
 
-  const positions = new Float32Array(vertexCount * 3);
-  // Copy the position array (may be a subarray of a larger buffer).
-  for (let i = 0; i < pos.array.length && i < positions.length; i++) {
-    positions[i] = pos.array[i];
-  }
-  const indices = new Uint32Array(indexCount);
-  if (index) {
-    for (let i = 0; i < index.count; i++) indices[i] = index.getX(i);
-  } else {
-    for (let i = 0; i < vertexCount; i++) indices[i] = i;
-  }
-
-  const bytes = new Uint8Array(8 + positions.byteLength + indices.byteLength);
+  const bytes = new Uint8Array(8 + 12 * vertexCount + 4 * indexCount);
   const view = new DataView(bytes.buffer);
   view.setUint32(0, vertexCount, true);
   view.setUint32(4, indexCount, true);
-  bytes.set(new Uint8Array(positions.buffer, positions.byteOffset, positions.byteLength), 8);
-  bytes.set(new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength), 8 + positions.byteLength);
+  const positions = new Float32Array(bytes.buffer, 8, vertexCount * 3);
+  for (let i = 0; i < vertexCount; i++) {
+    positions[3*i] = pos.getX(i);
+    positions[3*i+1] = pos.getY(i);
+    positions[3*i+2] = pos.getZ(i);
+  }
+  const indices = new Uint32Array(bytes.buffer, 8 + positions.byteLength, indexCount);
+  for (let i = 0; i < indexCount; i++) indices[i] = index ? index.getX(i) : i;
   return bytes;
 }
 
@@ -65,14 +59,19 @@ export function decodeGeometryBin(bytes) {
   const posBytes = vertexCount * 12;
   const idxBytes = indexCount * 4;
 
+  if (8 + posBytes + idxBytes !== bytes.byteLength || !vertexCount || indexCount % 3) {
+    throw Error('Invalid mesh size in project');
+  }
   const posBuf = new ArrayBuffer(posBytes);
   new Uint8Array(posBuf).set(bytes.subarray(8, 8 + posBytes));
   const idxBuf = new ArrayBuffer(idxBytes);
   new Uint8Array(idxBuf).set(bytes.subarray(8 + posBytes, 8 + posBytes + idxBytes));
 
+  const indices = new Uint32Array(idxBuf);
+  if (indices.some(index => index >= vertexCount)) throw Error('Invalid vertex reference');
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(posBuf), 3));
-  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idxBuf), 1));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
   geo.computeVertexNormals();
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
@@ -147,6 +146,7 @@ export function collectProject(viewer, options = {}) {
     savedAt: new Date().toISOString(),
     mmPerUnit: options.mmPerUnit ?? 1,
     settings: options.settings,
+    thumbnail: options.thumbnail,
     camera: viewer.camera && viewer.controls ? {
       position: viewer.camera.position.toArray(), target: viewer.controls.target.toArray(),
       zoom: viewer.camera.zoom, orthographic: !!viewer.camera.isOrthographicCamera,
@@ -158,12 +158,23 @@ export function collectProject(viewer, options = {}) {
 }
 
 // Build a .swh ZIP (Uint8Array) from collected project data.
-export function buildProjectZip({ meta, bins }) {
+function projectFiles({ meta, bins }) {
   const files = {
     'project.json': strToU8(JSON.stringify(meta, null, 2)),
   };
   for (const [name, bytes] of bins) files[name] = bytes;
-  return zipSync(files, { level: 6 });
+  return files;
+}
+
+export function buildProjectZip(project) {
+  return zipSync(projectFiles(project), { level: 6 });
+}
+
+export function compressProject(viewer, options) {
+  const files = projectFiles(collectProject(viewer, options));
+  return new Promise((resolve, reject) => {
+    zip(files, { level: 4 }, (error, result) => error ? reject(error) : resolve(result));
+  });
 }
 
 // Parse a .swh ZIP back into { meta, bins }. Throws on a malformed package.

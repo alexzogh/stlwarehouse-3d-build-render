@@ -19,13 +19,13 @@ Choose the file ending in `-setup.exe` to install the app, or `-portable.exe` to
 
 | Start with the mesh | Change what prints | Change how it looks on screen |
 | --- | --- | --- |
-| ![Plain faceted model in Build](docs/screenshots/hero-build.png) | ![Raised honeycomb pattern on the model in Texture](docs/screenshots/texture-displacement.png) | ![Gold metallic finish under studio lighting in Render](docs/screenshots/render-studio.png) |
-| **Build** lets you measure, repair, and reshape the part. | **Texture** can raise a honeycomb pattern on the surface. The relief stays in the exported STL. | **Render** lets you try a metal finish and adjust the lighting without changing the shape. |
+| ![Plain faceted model in Build](docs/screenshots/hero-build.png) | ![Raised honeycomb pattern on the model in Surface](docs/screenshots/texture-displacement.png) | ![Gold metallic finish under studio lighting in Studio](docs/screenshots/render-studio.png) |
+| **Build** lets you measure, repair, and reshape the part. | **Surface** can raise a honeycomb pattern on the surface. The relief stays in the exported STL. | **Studio** lets you try a metal finish and adjust the lighting without changing the shape. |
 
 ## Try your first render
 
 1. Drag a model into the window. If you don’t have one handy, download the sample STL above.
-2. Open **Render**. Choose **PBR** in the material controls and try a metal or plastic preset.
+2. Open **Studio**. Choose **PBR** in the material controls and try a metal or plastic preset.
 3. Rotate the model, pick a lighting environment, and adjust the background until the edges stand out.
 4. Under **Export**, choose **Screenshot** to save a PNG. Try **2×** for a sharper image.
 
@@ -35,17 +35,17 @@ Like the result? Save a **view preset** to reuse the camera, material, lighting,
 
 Say you’ve downloaded a statue that’s taller than your printer. You want to keep it full size and line up the pieces after printing.
 
-1. Select the statue and open **Build → Print Prep → Intelligent Cut**.
+1. Select the statue and open **Print → Intelligent Cut**.
 2. Choose **Fit to bed** and enter your printer’s build width, depth, and height.
 3. Pick **dowel pins** for alignment or **magnet sinks** for pieces you want to take apart.
 4. Click **Preview plan**. Check the fit report before cutting. If a piece still exceeds another dimension, plan another cut along that axis.
-5. Choose **Apply cut**, then use **Render → Export 3MF** to bring the parts into your slicer. Check placement and supports there before printing.
+5. Choose **Apply cut**, then use **Studio → Export 3MF** to bring the parts into your slicer. Check placement and supports there before printing.
 
 If the model already fits but needs too much support, try **Minimize supports** instead. Preview the estimated reduction in support area before you commit.
 
 ## More projects to try
 
-- **Give a handle some grip.** In **Texture**, wrap a pattern around the handle with cylindrical projection. Adjust the repeat and depth, then export the textured STL.
+- **Give a handle some grip.** In **Surface**, wrap a pattern around the handle with cylindrical projection. Adjust the repeat and depth, then export the textured STL.
 - **Turn a photo into a lithophane.** In **Build → Edit → Lithophane**, choose a photo and set the plate thickness. Thinner areas let more light through, revealing the image when you backlight the print.
 - **Make a box with a matching lid.** In **Build → Generators**, enter the dimensions, wall thickness, and lid clearance. Generate both pieces together.
 - **Investigate a troublesome STL.** Check for open edges with the mesh inspector, run **Auto-repair**, then inspect the result again before slicing.
@@ -79,7 +79,7 @@ stlwarehouse-3d-build-render/
 ├── HELP.md                     # master help content (rendered by the help modal)
 ├── design-system/stlwarehouse/ # design tokens & component specs
 ├── src/
-│   ├── main.js                 # UI wiring for Build/Render/Texture sections
+│   ├── main.js                 # UI wiring for shared workspace controls
 │   ├── style.css
 │   └── lib/
 │       ├── viewer.js           # three.js scene, multi-object root, picking, BVH
@@ -139,10 +139,10 @@ stlwarehouse-3d-build-render/
 
 #### Rust ↔ JS boundary
 
-- Model files transfer Rust → frontend as **base64** (`read_model_file`).
+- Desktop model imports use binary IPC (`read_model_bytes`).
 - Single outputs (screenshots, STL export) use the native save dialog
   (`save_output_file`).
-- Batch outputs write straight to the batch folder (`save_batch_output`).
+- Batch outputs use a per-run subfolder under `Studio renders` (`save_batch_output`).
 - `.swh` projects are ZIP containers: `project.json` + `geo/<n>.bin`
   geometry blobs.
 
@@ -167,11 +167,11 @@ Outputs land in `src-tauri/target/release/` and
 The project has two test layers:
 
 - **Unit tests** — pure geometry/logic tests that run in Node without a
-  browser (12 files: mesh kernel, CSG, cut types, connectors, lithophane,
+  browser (13 files: mesh kernel, CSG, cut types, connectors, lithophane,
   hollow, inflate, nesting, supports, parametric packs, project format,
   printability, intelligent cut + paint).
 - **Browser tests** — headless-Chrome (Puppeteer) tests against the built
-  frontend (12 files: smoke test, sidebar features, the full feature set,
+  frontend (13 files: smoke test, sidebar features, the full feature set,
   cut/densify/hollow/inflate/nesting/parametric-box/supports, speed, and the
   intelligent cut + paint suite).
 

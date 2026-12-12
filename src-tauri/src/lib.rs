@@ -145,6 +145,7 @@ pub fn run() {
             presets::rename_preset,
             batch::list_models_in_folder,
             batch::read_model_file,
+            batch::read_model_bytes,
             batch::save_output_file,
             batch::save_batch_output,
             batch::open_in_slicer,

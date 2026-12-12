@@ -1,9 +1,8 @@
 # STLWarehouse Studio — Help
 
-STLWarehouse combines three workspaces that share one model and one viewport:
-**Build** (modeling tools), **Render** (materials, lighting and export) and
-**Texture** (bumpmap displacement). Every feature also has a small
-`?` icon — hover or click it for a one-line explanation.
+**From downloaded model to finished print.**
+
+Use **Library** to keep local snapshots, **Build** for geometry, **Surface** for paint and textures, **Print** for preparation and **Studio** for images and publishing. Each workspace shares the same scene.
 
 ## Getting started
 
@@ -18,9 +17,32 @@ STLWarehouse combines three workspaces that share one model and one viewport:
   The selected object (amber highlight) is the target of every tool.
 - Use the gizmo or the numeric fields to position it, then combine, split,
   extrude, emboss or repair it.
-- Switch to **Render** to style, light and export, or **Texture** to push a
+- Switch to **Studio** to style, light and export, or **Surface** to push a
   heightmap into the mesh.
-- Everything is undoable: `Ctrl+Z` / `Ctrl+Y` (25 steps).
+- Undo and redo scene edits with `Ctrl+Z` / `Ctrl+Y` (25 steps).
+
+## Studio workflows — 20 features
+
+1. **Modifiers**. Add steps and create a variant. Select the variant and choose Edit selected variant to change its steps. Keep the hidden original for recalculation.
+2. **Prepare for printing**. Select a model and run Print assistant. Read the bed fit, overhang and edge report before choosing an action.
+3. **Library**. Save a scene with tags. Search or favorite a card to find it later. Local storage belongs to this device. Use a project file for a portable copy.
+4. **Multi-axis segmentation**. Choose a cut order and hardware. The tool splits oversized axes in sequence. Check each resulting part for fit.
+5. **Photography**. Choose a lighting and backdrop preset. Use the existing screenshot and turntable controls for the current view.
+6. **Thickness**. Sample inward from face centers. Gray means no hit. Inspect thin regions manually, especially around open edges.
+7. **Hardware**. Pick pins, magnets or screws in Multi-axis segmentation. Check the clearances with a test print.
+8. **Surface mask**. Set the angle from the positive Y axis to paint upward-facing triangles on a new copy.
+9. **Filament slots**. Enter up to 16 hex colors separated by spaces. Export palette 3MF groups faces by nearest color. Keep the groups aligned and assign filaments in the slicer. The groups can be open surfaces.
+10. **Repair center**. Weld nearby vertices, fill holes with Balanced or use Rebuild for voxel reconstruction. Each creates a copy.
+11. **SVG relief**. Select a vector file containing filled paths and enter the extrusion size in millimeters.
+12. **Texture layers**. Add Ridges or Crosshatch to a modifier recipe. Dense geometry gives finer detail.
+13. **Recipes**. Save a step list locally and load it on a second model. Saving again replaces the local preset.
+14. **Assembly**. Include your assembly notes in Publish. The archive contains an exploded image and numbered part list.
+15. **Printer and material**. Store your current build volume, clearance, support angle, wall threshold and material with Save profile.
+16. **Path tracing**. Set a sample count and export an isometric PNG. It uses a dedicated lighting rig. More samples reduce noise.
+17. **Drainage**. Create a drained shell and check the holes using Cross section. Check for sealed cavities before printing.
+18. **Comparison**. Ctrl-select two objects. Compare measures the active surface against the other mesh at triangle centers in their current positions.
+19. **Slicer handoff**. Choose a slicer installed in the default Windows location. For other installations, export 3MF and open it manually.
+20. **Publishing**. Show the parts to include, enter your license and instructions and create the ZIP. It contains printable files, metadata, listing photos and optional video.
 
 ## Build
 
@@ -320,7 +342,7 @@ STLWarehouse combines three workspaces that share one model and one viewport:
 - Distinct from the Render-section **Batch folder** panel, which exports
   files for a folder of models.
 
-## Render
+## Studio
 
 ### Material
 - Modes: `Original` (authored colors/textures), `PBR`, `Parts`, `Wireframe`,
@@ -359,7 +381,7 @@ STLWarehouse combines three workspaces that share one model and one viewport:
   every model, with progress and cancellation. Outputs are written next to
   the sources.
 
-## Texture
+## Surface
 
 Displacement pipeline: a heightmap is projected onto the
 mesh, vertices are displaced along their normals, and the mesh is
@@ -391,7 +413,7 @@ subdivided so the detail lands on geometry. Export writes binary STL.
 - **Preview** applies the displacement live (undoable); **Cancel preview**
   reverts; **Export STL** writes the displaced mesh.
 
-## New in this release — 21 features
+## Editing and productivity tools
 
 ### 1. Multi-select
 - `Ctrl+click` (or `Cmd+click`) an object in the viewport **or** in the

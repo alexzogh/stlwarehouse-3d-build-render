@@ -52,7 +52,9 @@ pub fn list_models_in_folder(folder: String) -> Result<Vec<ModelEntry>, String> 
                 name,
                 path: path.to_string_lossy().into_owned(),
                 size,
-                modified_ms: entry.metadata().ok()
+                modified_ms: entry
+                    .metadata()
+                    .ok()
                     .and_then(|m| m.modified().ok())
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_millis() as u64),
@@ -116,7 +118,7 @@ pub async fn save_output_file(
         None => return Ok(None),
     };
 
-    fs::write(&file_path, &bytes).map_err(|e| format!("Failed to write file: {}", e))?;
+    crate::storage::save(&file_path, &bytes)?;
     Ok(Some(file_path.to_string_lossy().into_owned()))
 }
 
@@ -144,7 +146,7 @@ pub fn save_batch_output(
     if let Some(parent) = out_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {}", e))?;
     }
-    fs::write(&out_path, &bytes).map_err(|e| format!("Failed to write file: {}", e))?;
+    crate::storage::save(&out_path, &bytes)?;
     Ok(out_path.to_string_lossy().into_owned())
 }
 
@@ -179,7 +181,10 @@ pub async fn pick_image_file(app: tauri::AppHandle) -> Result<Option<String>, St
     let path = app
         .dialog()
         .file()
-        .add_filter("Images & HDR environments", &["jpg", "jpeg", "png", "webp", "hdr"])
+        .add_filter(
+            "Images & HDR environments",
+            &["jpg", "jpeg", "png", "webp", "hdr"],
+        )
         .blocking_pick_file();
     Ok(match path {
         Some(tauri_plugin_dialog::FilePath::Path(p)) => Some(p.to_string_lossy().into_owned()),
@@ -194,26 +199,90 @@ pub fn open_in_slicer(slicer: String, data_base64: String) -> Result<String, Str
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let programs = std::env::var_os("ProgramFiles").ok_or("Windows Program Files unavailable")?;
-    let relative = match slicer.as_str() {
+    let exe = slicer_path(std::path::Path::new(&programs), &slicer)
+        .ok_or_else(|| format!("{slicer} unavailable. Export a 3MF and open it manually."))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64)
+        .map_err(|e| e.to_string())?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
+    let path = std::env::temp_dir().join(format!("studio-{}.3mf", stamp.as_nanos()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+    drop(file);
+    std::process::Command::new(exe)
+        .arg(&path)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+fn slicer_path(programs: &std::path::Path, slicer: &str) -> Option<PathBuf> {
+    let relative = match slicer {
         "OrcaSlicer" => "OrcaSlicer/orca-slicer.exe",
         "Bambu Studio" => "Bambu Studio/bambu-studio.exe",
         "PrusaSlicer" => "Prusa3D/PrusaSlicer/prusa-slicer.exe",
         "Cura" => "UltiMaker Cura/UltiMaker-Cura.exe",
-        _ => return Err("Unsupported slicer".into()),
+        _ => return None,
     };
-    let exe = PathBuf::from(programs).join(relative);
-    if !exe.is_file() {
-        return Err(format!("{} not found. Export a 3MF and open it manually.", exe.display()));
+    let path = programs.join(relative);
+    if path.is_file() {
+        return Some(path);
     }
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data_base64)
-        .map_err(|e| e.to_string())?;
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?;
-    let path = std::env::temp_dir().join(format!("studio-{}.3mf", stamp.as_nanos()));
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
-        .map_err(|e| e.to_string())?;
-    file.write_all(&bytes).map_err(|e| e.to_string())?;
-    drop(file);
-    std::process::Command::new(exe).arg(&path).spawn().map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().into_owned())
+    if slicer != "Cura" {
+        return None;
+    }
+    // Versioned installations coexist. Sort numerically so 5.10 wins over 5.9.
+    std::fs::read_dir(programs)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_ascii_lowercase();
+            let suffix = name.strip_prefix("ultimaker cura ")?;
+            let parts = suffix
+                .split('.')
+                .map(str::parse::<u32>)
+                .collect::<Result<Vec<_>, _>>()
+                .ok()?;
+            let exe = entry.path().join("Ultimaker-Cura.exe");
+            exe.is_file().then_some((parts, exe))
+        })
+        .max_by_key(|(version, _)| version.clone())
+        .map(|(_, exe)| exe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cura_detects_latest_complete_version() {
+        let dir = tempfile::tempdir().unwrap();
+        for version in ["5.9", "5.10", "6.0", "testing"] {
+            let folder = dir.path().join(format!("Ultimaker Cura {version}"));
+            fs::create_dir(&folder).unwrap();
+            if version != "6.0" {
+                fs::write(folder.join("Ultimaker-Cura.exe"), []).unwrap();
+            }
+        }
+        assert_eq!(
+            slicer_path(dir.path(), "Cura"),
+            Some(dir.path().join("Ultimaker Cura 5.10/Ultimaker-Cura.exe"))
+        );
+        assert_eq!(slicer_path(dir.path(), "unsupported"), None);
+    }
+
+    #[test]
+    #[ignore = "Requires all four supported Windows desktop slicers"]
+    fn installed_slicers() {
+        let root = PathBuf::from(std::env::var_os("ProgramFiles").unwrap());
+        for name in ["OrcaSlicer", "Bambu Studio", "PrusaSlicer", "Cura"] {
+            assert!(slicer_path(&root, name).is_some(), "{name} missing");
+        }
+    }
 }

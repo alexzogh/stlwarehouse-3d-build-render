@@ -49,14 +49,7 @@ pub fn save_autosave(data_base64: String) -> Result<(), String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&data_base64)
         .map_err(|e| format!("Invalid base64: {}", e))?;
-    let dir = app_data_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create dir: {}", e))?;
-    // Write to a temp file then rename for atomicity (avoids a torn autosave
-    // if the process is killed mid-write).
-    let tmp = autosave_path().with_extension("swh.tmp");
-    fs::write(&tmp, &bytes).map_err(|e| format!("Failed to write autosave: {}", e))?;
-    fs::rename(&tmp, autosave_path()).map_err(|e| format!("Failed to finalize autosave: {}", e))?;
-    Ok(())
+    crate::storage::checkpoint(&app_data_dir(), &bytes)
 }
 
 /// Load the autosave snapshot. Returns base64 contents, or None if no autosave
@@ -68,21 +61,49 @@ pub fn load_autosave() -> Result<Option<String>, String> {
         return Ok(None);
     }
     let bytes = fs::read(&p).map_err(|e| format!("Failed to read autosave: {}", e))?;
-    Ok(Some(base64::engine::general_purpose::STANDARD.encode(&bytes)))
+    Ok(Some(
+        base64::engine::general_purpose::STANDARD.encode(&bytes),
+    ))
 }
 
 /// Whether an autosave snapshot exists.
 #[tauri::command]
 pub fn has_autosave() -> bool {
-    autosave_path().is_file()
+    autosave_path().is_file() || app_data_dir().join("previous.swh").is_file()
 }
 
 /// Delete the autosave snapshot (e.g. after a clean project load or new file).
 #[tauri::command]
 pub fn clear_autosave() -> Result<(), String> {
-    let p = autosave_path();
-    if p.is_file() {
+    for p in [autosave_path(), app_data_dir().join("previous.swh")] {
+        if !p.is_file() {
+            continue;
+        }
         fs::remove_file(&p).map_err(|e| format!("Failed to clear autosave: {}", e))?;
     }
     Ok(())
+}
+#[tauri::command]
+pub async fn checkpoint_bytes(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected a binary project".into());
+    };
+    let data = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::storage::checkpoint(&app_data_dir(), &data))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn recovery_bytes(previous: bool) -> Result<tauri::ipc::Response, String> {
+    let path = if previous {
+        app_data_dir().join("previous.swh")
+    } else {
+        autosave_path()
+    };
+    let bytes = tauri::async_runtime::spawn_blocking(move || fs::read(path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
 }

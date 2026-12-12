@@ -446,6 +446,8 @@ async function loadModelFromPath(path) {
     const name = path.split(/[\\/]/).pop();
     await viewer.loadModel(bytes.buffer, name);
     sceneManager.history.clear();
+    for (const id of ['bed-mm-per-unit','thread-scale','raft-mm-per-unit']) $(id).value = '1';
+    refreshBed();
     markEdited();
     currentModelName = name;
     $('model-info').textContent = name;
@@ -464,6 +466,8 @@ async function loadModelFromFile(file) {
     const buf = await file.arrayBuffer();
     await viewer.loadModel(buf, file.name);
     sceneManager.history.clear();
+    for (const id of ['bed-mm-per-unit','thread-scale','raft-mm-per-unit']) $(id).value = '1';
+    refreshBed();
     markEdited();
     currentModelName = file.name;
     $('model-info').textContent = file.name;
@@ -483,6 +487,7 @@ async function addModelToScene(file) {
   try {
     const buf = await file.arrayBuffer();
     const { object } = await viewer.parseModelData(buf, file.name);
+    object.scale.multiplyScalar(1 / bedMmPerUnit());
     sceneManager.mutate(() => {
       viewer.addObject(object, file.name, { normalize: true, fit: true });
     });
@@ -1459,7 +1464,7 @@ $('btn-export-selected-stl').addEventListener('click', async () => {
   const obj = viewer.selected;
   if (!obj) return setStatus($('export-status'), 'Select an object first', true);
   try {
-    const bytes = objectToBinarySTL(obj);
+    const bytes = objectToBinarySTL(obj, bedMmPerUnit());
     const name = `${obj.userData.sceneName || obj.name || 'model'}.stl`;
     const saved = await saveBytes(bytes, name);
     setStatus($('export-status'), saved ? `Saved: ${saved}` : 'Cancelled');
@@ -2987,7 +2992,7 @@ $('btn-texture-export').addEventListener('click', async () => {
   if (!obj) return setStatus($('texture-apply-status'), 'Select an object first', true);
   try {
     setStatus($('texture-apply-status'), 'Exporting STL…');
-    const bytes = objectToBinarySTL(obj);
+    const bytes = objectToBinarySTL(obj, bedMmPerUnit());
     const name = `${obj.userData.sceneName || obj.name || 'model'}.stl`;
     const saved = await saveOutputFile(name, uint8ArrayToBase64(bytes));
     setStatus($('texture-apply-status'), saved ? `Saved: ${saved}` : 'Cancelled');

@@ -1,7 +1,6 @@
 import { compressProject, loadProjectIntoViewer } from './project.js';
 import {
-  pickProjectFile, readProjectFile, saveAutosave, loadAutosave, hasAutosave,
-  base64ToUint8Array, uint8ArrayToBase64,
+  pickProjectFile, readModelBytes, saveAutosave, loadAutosave, hasAutosave,
 } from './tauri.js';
 
 const $ = id => document.getElementById(id);
@@ -52,6 +51,8 @@ export function installDocumentController({
   });
 
   $('btn-project-save').addEventListener('click', async () => {
+    const button = $('btn-project-save');
+    button.disabled = true;
     try {
       if (!sceneManager.list().length) return setStatus($('project-status'), 'Scene is empty', true);
       setStatus($('project-status'), 'Saving…');
@@ -61,8 +62,8 @@ export function installDocumentController({
       if (saved && revision === savedRevision) projectDirty = false;
       setStatus($('project-status'), saved ? `Saved: ${saved}` : 'Cancelled');
     } catch (e) {
-      setStatus($('project-status'), `Save failed: ${e.message}`, true);
-    }
+      setStatus($('project-status'), 'Save failed: ' + e.message, true);
+    } finally { button.disabled = false; }
   });
 
   $('btn-project-open').addEventListener('click', async () => {
@@ -87,8 +88,7 @@ export function installDocumentController({
       const path = await pickProjectFile();
       if (!path) return;
       setStatus($('project-status'), 'Opening…');
-      const b64 = await readProjectFile(path);
-      const bytes = base64ToUint8Array(b64);
+      const bytes = await readModelBytes(path);
       sceneManager.mutate(() => { restoreProject(bytes); });
       projectDirty = false;
       setStatus($('project-status'), `Opened: ${baseName(path)} (${sceneManager.list().length} objects)`);
@@ -108,7 +108,7 @@ export function installDocumentController({
       try {
         const savedRevision = revision;
         const bytes = await projectBytes();
-        await saveAutosave(uint8ArrayToBase64(bytes));
+        await saveAutosave(bytes);
         if (revision === savedRevision) projectDirty = false;
         setStatus($('project-status'), 'Autosaved');
       } catch (error) {
@@ -121,14 +121,22 @@ export function installDocumentController({
     if (!inTauri) return;
     try {
       if (!(await hasAutosave())) return;
-      const b64 = await loadAutosave();
-      const bytes = base64ToUint8Array(b64);
-      if (viewer.getObjects().length || revision) return;
-      const n = restoreProject(bytes);
-      if (!n) return;
-      refreshObjectList();
-      setStatus($('project-status'), `Restored autosave (${n} objects)`);
-    } catch { /* corrupt or missing autosave — ignore */ }
+      for (const previous of [false, true]) {
+        try {
+          const bytes = await loadAutosave(previous);
+          if (viewer.getObjects().length || revision) return;
+          const n = restoreProject(bytes);
+          refreshObjectList();
+          const source = previous ? 'previous recovery copy' : 'autosave';
+          setStatus($('project-status'), 'Restored ' + source + ' (' + n + ' objects)');
+          return;
+        } catch (error) {
+          if (previous) throw error;
+        }
+      }
+    } catch (error) {
+      setStatus($('project-status'), 'Recovery failed: ' + error.message, true);
+    }
   }
   return { markEdited, projectBytes, restoreProject, startAutosave, restoreAutosaveIfNeeded };
 }

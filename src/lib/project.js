@@ -53,6 +53,7 @@ export function encodeGeometryBin(geometry) {
 // ArrayBuffers before being viewed as Float32/Uint32, because the source may
 // be a subarray of a larger buffer at a non-4-byte-aligned offset (fflate).
 export function decodeGeometryBin(bytes) {
+  if (!bytes || bytes.length < 8) throw Error("Missing or truncated mesh");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const vertexCount = view.getUint32(0, true);
   const indexCount = view.getUint32(4, true);
@@ -70,7 +71,9 @@ export function decodeGeometryBin(bytes) {
   const indices = new Uint32Array(idxBuf);
   if (indices.some(index => index >= vertexCount)) throw Error('Invalid vertex reference');
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(posBuf), 3));
+  const positions = new Float32Array(posBuf);
+  if (positions.some(v => !Number.isFinite(v))) throw Error('Invalid vertex coordinate');
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
   geo.computeVertexNormals();
   geo.computeBoundingBox();
@@ -179,13 +182,33 @@ export function compressProject(viewer, options) {
 
 // Parse a .swh ZIP back into { meta, bins }. Throws on a malformed package.
 export function parseProjectZip(bytes) {
-  const files = unzipSync(bytes);
+  const names = new Set();
+  let expanded = 0;
+  const files = unzipSync(bytes, { filter(entry) {
+    if (entry.name !== 'project.json' && !entry.name.startsWith('geo/')) return false;
+    if (names.has(entry.name)) throw Error('Duplicate project entry');
+    names.add(entry.name);
+    expanded += entry.originalSize;
+    if (expanded > 2 ** 31) throw Error('Expanded project exceeds 2 GiB');
+    return true;
+  } });
   const json = files['project.json'];
   if (!json) throw new Error('Not a valid .swh project (missing project.json)');
   const meta = JSON.parse(strFromU8(json));
   if (![1, PROJECT_VERSION].includes(meta.version)) throw new Error('Unsupported project version');
   if (meta.format !== PROJECT_FORMAT) {
     throw new Error(`Unsupported project format: ${meta.format}`);
+  }
+  if (!Array.isArray(meta.objects) || !meta.objects.length) throw Error('Empty project');
+  if (meta.mmPerUnit != null && (!Number.isFinite(meta.mmPerUnit) || meta.mmPerUnit <= 0)) {
+    throw Error('Invalid project scale');
+  }
+  if (meta.camera) {
+    const { position, target, zoom } = meta.camera;
+    const vector = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+    if (!vector(position) || !vector(target) || !Number.isFinite(zoom) || zoom <= 0) {
+      throw Error('Invalid camera settings');
+    }
   }
   const bins = new Map();
   for (const [name, data] of Object.entries(files)) {
@@ -217,11 +240,12 @@ export function objectsFromProject({ meta, bins }) {
         if (!item.indexed) geo.setIndex(null);
         for (const [name, attr] of Object.entries(item.attributes)) {
           const bytes = bins.get(attr.path);
-          if (!bytes || !Object.hasOwn(types, attr.type)) throw new Error('Invalid attribute ' + name);
+          if (!bytes || !Number.isInteger(attr.size) || attr.size < 1 || !Object.hasOwn(types, attr.type)) throw new Error('Invalid attribute ' + name);
           const array = new types[attr.type](bytes.slice().buffer);
           if (array.length !== geo.attributes.position.count * attr.size) throw new Error('Invalid attribute length');
           geo.setAttribute(name, new THREE.BufferAttribute(array, attr.size, attr.normalized));
         }
+        if (!Array.isArray(item.groups)) throw Error('Invalid material groups');
         geo.groups = item.groups;
         node.geometry = geo;
         node.userData.origMaterial = node.material;
@@ -259,6 +283,17 @@ export function objectsFromProject({ meta, bins }) {
 export function loadProjectIntoViewer(viewer, bytes, options = {}) {
   const parsed = parseProjectZip(bytes);
   const groups = objectsFromProject(parsed);
+
+  // Validate all objects before replacing the document.
+  let meshes = 0;
+  for (const group of groups) {
+    group.traverse(node => {
+      node.updateMatrix();
+      if (!node.matrix.elements.every(Number.isFinite)) throw Error('Invalid object transform');
+      if (node.isMesh) meshes++;
+    });
+  }
+  if (!meshes) throw Error('Project contains no meshes');
 
   // Clear the existing scene.
   for (const obj of [...viewer.getObjects()]) viewer.removeObject(obj);

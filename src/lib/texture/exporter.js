@@ -1,3 +1,5 @@
+import { Matrix4 } from 'three';
+
 // Binary STL export.
 // Writes a standard 84-byte-header binary STL from a mesh, optionally
 // applying a world matrix.
@@ -64,12 +66,13 @@ export function geometryToBinarySTL(geometry, matrix = null) {
 }
 
 // Export a whole object (all meshes merged, world transforms applied).
-export function objectToBinarySTL(object) {
+export function objectToBinarySTL(object, mmPerUnit = 1) {
+  const units = new Matrix4().makeScale(mmPerUnit, mmPerUnit, mmPerUnit);
   object.updateWorldMatrix(true, true);
   const parts = [];
-  object.traverse((o) => {
-    if (o.isMesh && o.geometry && o.geometry.getAttribute('position')) {
-      parts.push({ geometry: o.geometry, matrix: o.matrixWorld });
+  object.traverseVisible((o) => {
+    if (o.isMesh && !o.userData.isEdgeOverlay && o.geometry && o.geometry.getAttribute('position')) {
+      parts.push({ geometry: o.geometry, matrix: units.clone().multiply(o.matrixWorld) });
     }
   });
   if (!parts.length) throw new Error('object has no meshes');

@@ -87,20 +87,19 @@ function findModelPath(files) {
   return null;
 }
 
-// Parse a 3MF item transform: a 3x4 matrix stored row-major, i.e. the top
-// three rows of a 4x4 affine matrix (column-vector convention). The
-// translation therefore lives in the fourth column (values 3, 7, 11).
+// 3MF serializes four rows of three entries for row vectors. Three.js
+// applies column vectors, so transpose the linear part and last row.
 function parseTransform(str) {
   if (str == null) return null;
-  const nums = String(str).trim().split(/[\s,]+/).map(Number);
-  if (nums.length < 12 || nums.some((n) => !isFinite(n))) return null;
-  const m = new THREE.Matrix4();
-  m.set(
-    nums[0], nums[1], nums[2], nums[3],
-    nums[4], nums[5], nums[6], nums[7],
-    nums[8], nums[9], nums[10], nums[11],
+  const n = str.trim().split(/[\s,]+/).map(Number);
+  if (n.length !== 12 || !n.every(Number.isFinite)) throw Error('Invalid 3MF transform');
+  const m = new THREE.Matrix4().set(
+    n[0], n[3], n[6], n[9],
+    n[1], n[4], n[7], n[10],
+    n[2], n[5], n[8], n[11],
     0, 0, 0, 1
   );
+  if (m.determinant() === 0) throw Error('Singular 3MF transform');
   return m;
 }
 
@@ -275,20 +274,35 @@ export function parseThreeMF(data) {
 
   // object id -> parsed mesh data.
   const objects = new Map();
+  const assemblies = new Map();
   if (resources) {
     for (const obj of children(resources, 'object')) {
       const id = obj.getAttribute('id');
+      if (!id || objects.has(id) || assemblies.has(id)) throw Error('Invalid 3MF object identifier');
+      const components = child(obj, 'components');
+      if (components) {
+        assemblies.set(id, children(components, 'component').map(component => {
+          if ([...component.attributes].some(attr => attr.localName === 'path')) {
+            throw Error('External 3MF components require a single-model 3MF export');
+          }
+          return {
+            objectid: component.getAttribute('objectid'),
+            transform: parseTransform(component.getAttribute('transform')),
+          };
+        }));
+        continue;
+      }
       const meshEl = child(obj, 'mesh');
       if (!meshEl) continue;
       const vertsEl = child(meshEl, 'vertices');
       const trisEl = child(meshEl, 'triangles');
       if (!vertsEl || !trisEl) continue;
 
-      const vertices = children(vertsEl, 'vertex').map((v) => ({
-        x: parseFloat(v.getAttribute('x')) || 0,
-        y: parseFloat(v.getAttribute('y')) || 0,
-        z: parseFloat(v.getAttribute('z')) || 0,
-      }));
+      const vertices = children(vertsEl, 'vertex').map(v => {
+        const xyz = ['x','y','z'].map(key => Number(v.getAttribute(key) ?? NaN));
+        if (!xyz.every(Number.isFinite)) throw Error('Invalid 3MF vertex');
+        return { x: xyz[0], y: xyz[1], z: xyz[2] };
+      });
       const triangles = children(trisEl, 'triangle').map((t) => ({
         v1: parseInt(t.getAttribute('v1'), 10),
         v2: parseInt(t.getAttribute('v2'), 10),
@@ -301,6 +315,11 @@ export function parseThreeMF(data) {
         pid3: t.getAttribute('pid3'),
       }));
 
+      for (const {v1,v2,v3} of triangles) {
+        if (![v1,v2,v3].every(i => Number.isInteger(i) && i >= 0 && i < vertices.length)) {
+          throw Error('3MF triangle references a missing vertex');
+        }
+      }
       const colorEl = child(obj, 'color');
       const pid = obj.getAttribute('pid');
       const pindex = obj.getAttribute('pindex');
@@ -348,13 +367,23 @@ export function parseThreeMF(data) {
     metalness: 0.0,
   });
 
-  for (const item of items) {
-    const objData = objects.get(String(item.objectid));
-    if (!objData || objData.vertices.length === 0 || objData.triangles.length === 0) continue;
+  const ancestors = new Set();
+  function append(item, parent) {
+    const matrix = item.transform ? parent.clone().multiply(item.transform) : parent;
+    const parts = assemblies.get(item.objectid);
+    if (parts) {
+      if (!parts.length || ancestors.has(item.objectid) || ancestors.size >= 128) throw Error('Invalid 3MF assembly');
+      ancestors.add(item.objectid);
+      for (const part of parts) append(part, matrix);
+      ancestors.delete(item.objectid);
+      return;
+    }
+    const objData = objects.get(item.objectid);
+    if (!objData?.triangles.length) throw Error('Missing 3MF mesh ' + item.objectid);
 
     const ctx = resolveColorContext(objData, colorGroups, baseMaterials);
     const geo = buildGeometry(objData, ctx, hasColors);
-    if (item.transform) geo.applyMatrix4(item.transform);
+    geo.applyMatrix4(matrix);
     geo.scale(factor, factor, factor);
 
     const mesh = new THREE.Mesh(geo, hasColors ? vcMaterial : new THREE.MeshStandardMaterial());
@@ -362,6 +391,8 @@ export function parseThreeMF(data) {
     if (hasColors) mesh.userData.origMaterial = vcMaterial;
     group.add(mesh);
   }
+
+  for (const item of items) append(item, new THREE.Matrix4());
 
   if (group.children.length === 0) {
     vcMaterial.dispose();

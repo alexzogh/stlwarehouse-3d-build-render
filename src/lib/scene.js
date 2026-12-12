@@ -241,8 +241,9 @@ export class SceneManager {
   // Run a mutation with an automatic undo snapshot. `label` names the step in
   // the undo timeline (feature: history timeline).
   mutate(fn, label = 'Edit') {
-    this.history.push(captureScene(this.viewer), label);
+    const before = captureScene(this.viewer);
     fn();
+    this.history.push(before, label);
     this.modelBBoxRefresh();
     this._scheduleBVHRebuild();
     if (this.onChanged) this.onChanged();

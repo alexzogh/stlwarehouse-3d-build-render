@@ -77,16 +77,12 @@ export function pickProjectFile() {
   return invoke('pick_project_file');
 }
 
-export function readProjectFile(path) {
-  return invoke('read_project_file', { path });
+export function saveAutosave(bytes) {
+  return invoke('checkpoint_bytes', bytes);
 }
 
-export function saveAutosave(dataBase64) {
-  return invoke('save_autosave', { dataBase64 });
-}
-
-export function loadAutosave() {
-  return invoke('load_autosave');
+export async function loadAutosave(previous = false) {
+  return new Uint8Array(await invoke('recovery_bytes', { previous }));
 }
 
 export function hasAutosave() {

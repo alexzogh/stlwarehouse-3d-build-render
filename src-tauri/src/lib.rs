@@ -1,6 +1,7 @@
 mod presets;
 mod batch;
 mod project;
+mod storage;
 
 use std::sync::Mutex;
 
@@ -154,6 +155,8 @@ pub fn run() {
             batch::pick_image_file,
             project::pick_project_file,
             project::read_project_file,
+            project::checkpoint_bytes,
+            project::recovery_bytes,
             project::save_autosave,
             project::load_autosave,
             project::has_autosave,

@@ -1,5 +1,10 @@
 # STLWarehouse 3d build and render
 
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078d6.svg)](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest)
+[![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-4f8dff.svg)](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest)
+[![Built with Tauri 2](https://img.shields.io/badge/built%20with-Tauri%202-24C8DB.svg)](https://tauri.app)
+
 A Tauri 2 desktop application for working with 3D-printable models: **Build**
 (multi-object modeling tools), **Render** (materials, HDR lighting and export
 studio) and **Texture** (heightmap displacement + intelligent paint) — three
@@ -16,6 +21,12 @@ workspaces sharing one model and one real-time viewport.
 
 Copyright (c) 2026 Alex Zoghlin. Licensed under the **GNU Affero General
 Public License v3.0** — see [LICENSE](LICENSE).
+
+## Screenshots
+
+| Build | Render | Texture |
+| ----- | ------ | ------- |
+| ![Build workspace](docs/screenshots/hero-build.png) | ![Render studio](docs/screenshots/render-studio.png) | ![Texture displacement](docs/screenshots/texture-displacement.png) |
 
 ## Build — modeling tools
 

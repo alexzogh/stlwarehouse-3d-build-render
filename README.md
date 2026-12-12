@@ -2,200 +2,164 @@
 
 **From downloaded model to finished print.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078d6.svg)](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest)
-[![Release v0.1.1](https://img.shields.io/badge/release-v0.1.1-4f8dff.svg)](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest)
-[![Built with Tauri 2](https://img.shields.io/badge/built%20with-Tauri%202-24C8DB.svg)](tauri.app)
+[Windows x64 · Public release 0.1.1](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/tag/v0.1.1) · [Build the 0.2.1 candidate](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION.md) · [AGPL-3.0](LICENSE)
 
-**Split a model that’s too big for your printer, add texture you can feel, or turn a folder of STLs into matching product images and 360° videos.**
+STLWarehouse Studio is a free, open-source Windows application for people who print, customize, and share 3D models. Find a model in your collection, repair it, divide it into printable parts, and make matching product images without rebuilding the scene in another application. Open the finished parts in your slicer to set up the plate and generate printer instructions.
 
-STLWarehouse is a free, open-source Windows app for people who print, customize, and share 3D models. Open a model once and switch between **Library**, **Build**, **Surface**, **Print**, and **Studio** as you work. When you’re ready, export the parts to your slicer or save a preview to share.
+> **Which version should I use?** This page describes the **0.2.1 release candidate** on `feature/stlwarehouse-studio`. The [published Windows download](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest) is **0.1.1**, listed under the earlier STLWarehouse 3D Build & Render name. It predates the five-workspace interface and many of the tools below.
 
-**[Download for Windows x64](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest)** · [Try a sample STL](https://github.com/alexzogh/stlwarehouse-3d-build-render/raw/refs/heads/main/public/models/suzanne.stl) · [User guide](HELP.md)
-
-Choose the file ending in `-setup.exe` to install the app, or `-portable.exe` to run it without installing. An MSI installer is also available.
+[Get started](#get-started) · [Explore the tools](#five-workspaces-one-scene) · [Choose a file format](#which-file-should-i-save) · [Performance](#performance-on-a-million-triangle-model) · [Development](#how-the-desktop-app-works) · [Roadmap](#whats-next)
 
 ## One model, two kinds of finish
 
 | Start with the mesh | Change what prints | Change how it looks on screen |
 | --- | --- | --- |
-| ![Plain faceted model in Build](docs/screenshots/hero-build.png) | ![Raised honeycomb pattern on the model in Surface](docs/screenshots/texture-displacement.png) | ![Gold metallic finish under studio lighting in Studio](docs/screenshots/render-studio.png) |
-| **Build** lets you measure, repair, and reshape the part. | **Surface** can raise a honeycomb pattern on the surface. The relief stays in the exported STL. | **Studio** lets you try a metal finish and adjust the lighting without changing the shape. |
+| [![Faceted sample mesh in Build](docs/screenshots/hero-build.png)](docs/screenshots/hero-build.png) | [![Raised honeycomb pattern on the sample mesh](docs/screenshots/texture-displacement.png)](docs/screenshots/texture-displacement.png) | [![Gold material under studio lighting](docs/screenshots/render-studio.png)](docs/screenshots/render-studio.png) |
+| **Build** lets you measure, repair, and reshape the part. | **Surface** adds relief that stays in the exported STL. | **Studio** changes the material and lighting while keeping the geometry intact. |
 
-## Try your first render
+Open any screenshot for a full-size view. These examples use an earlier interface. [Download the same sample STL](https://github.com/alexzogh/stlwarehouse-3d-build-render/raw/refs/heads/feature/stlwarehouse-studio/public/models/suzanne.stl) to try it yourself.
 
-1. Drag a model into the window. If you don’t have one handy, download the sample STL above.
+## What's new in 0.2.1
+
+- **Keep the right size.** The desktop 3MF reader resolves nested components across files in the same archive. It applies units, translations, and mirrored transforms. The writer exports millimeters and shares triangle corners so a closed box reaches the slicer as one solid.
+- **Spend less time waiting on large models.** Rust handles solid operations, segmentation, mesh cleanup, simplification, wall sampling, and surface comparison. Unchanged geometry can reuse its compressed data on the next project save.
+- **Work through a folder of models.** The desktop library checks file contents and geometry for duplicates. Batch renders use a separate scene, track completed models, and support retry and resume.
+- **Export turntables with less intermediate storage.** Studio can stream frames to an installed FFmpeg encoder. The bundled WebAssembly encoder remains available when Studio cannot find a native executable.
+- **Upgrade on Windows.** The [automated Windows run](https://github.com/alexzogh/stlwarehouse-3d-build-render/actions/runs/48939419064) installed the published 0.1.1 MSI, upgraded it to 0.2.1, checked `.swh` registration, and tested removal of both MSI and NSIS installations.
+
+## Get started
+
+**For the public release**, choose the [Windows download](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest) ending in `-setup.exe` for an interactive installation, `.msi` for Windows Installer, or `-portable.exe` to run without installing.
+
+**For 0.2.1**, follow the [source build instructions](#build-from-source). The candidate targets 64-bit Windows with the Microsoft Edge WebView2 Runtime and a WebGL 2-capable graphics driver. Large meshes, high subdivision levels, and path tracing require more memory and GPU resources. Minimum hardware requirements have yet to be qualified.
+
+### Try your first render
+
+1. Drag the [sample STL](public/models/suzanne.stl) into the window. For an STL or OBJ modeled in inches, centimeters, or meters, select its source units **before opening it**. The default is millimeters.
 2. Open **Studio**. Choose **PBR** in the material controls and try a metal or plastic preset.
-3. Rotate the model, pick a lighting environment, and adjust the background until the edges stand out.
-4. Under **Export**, choose **Screenshot** to save a PNG. Try **2×** for a sharper image.
+3. Rotate the model, choose a lighting environment, and adjust the backdrop until the edges stand out.
+4. Under **Export**, choose **Screenshot** and try **2×** for a sharper PNG. Save a **view preset** to reuse that camera, material, lighting, and background.
 
-Like the result? Save a **view preset** to reuse the camera, material, lighting, and background. Open **Batch folder** to give every model in a folder the same treatment. Choose PNGs, rotating MP4s, or both. The files appear alongside the originals.
+### Make an oversized print fit your bed
 
-## Make an oversized print fit your bed
+Suppose a statue is too tall for your printer and you want to keep it full size.
 
-Say you’ve downloaded a statue that’s taller than your printer. You want to keep it full size and line up the pieces after printing.
+1. Save a **.swh** project. Select the statue and check the dimensions shown in millimeters.
+2. In **Print → Printer and material**, set the build volume and clearance. Run **Print assistant → Prepare for printing** to review fit, edges, and overhangs.
+3. In **Multi-axis segmentation**, choose **Compare plans**. Compare the balanced plan with the options for fewer pieces or less overhang. Choose dowels, magnets, or screws if the pieces need alignment hardware.
+4. Choose **Split to fit · keep original**. Inspect the new parts using **Cross section** and check each part against the bed. Test the chosen clearances before printing the full assembly.
+5. Hide any parts you want to exclude. Use **Slicer handoff** or **Export 3MF**, then confirm scale, plate placement, material assignments, and supports in the slicer.
 
-1. Select the statue and open **Print → Intelligent Cut**.
-2. Choose **Fit to bed** and enter your printer’s build width, depth, and height.
-3. Pick **dowel pins** for alignment or **magnet sinks** for pieces you want to take apart.
-4. Click **Preview plan**. Check the fit report before cutting. If a piece still exceeds another dimension, plan another cut along that axis.
-5. Choose **Apply cut**, then use **Studio → Export 3MF** to bring the parts into your slicer. Check placement and supports there before printing.
+For a single cut, use **Intelligent Cut → Fit to bed → Preview plan**. If the part already fits, try **Minimize supports** to compare the estimated support area before applying the cut.
 
-If the model already fits but needs too much support, try **Minimize supports** instead. Preview the estimated reduction in support area before you commit.
+### Turn a folder into a product catalog
 
-## Studio workflows
+Choose a saved view preset and open **Studio → Batch folder**. Pick a source folder and choose PNGs, 360° MP4s, or both. **New output folder** writes to a separate directory under `Studio renders/` inside the source folder. The active editing scene stays in place.
 
-- **Library** stores local scene snapshots and previews. The desktop app can index a model folder without moving the originals.
-- **Build** offers reusable modifier recipes. Create a variant, compare it with the hidden source and reopen the recipe from the variant.
-- **Print** checks a model against a printer profile, shows wall samples and compares cut plans. The estimates use geometry and the selected settings. Verify the finished layout in your slicer.
-- **Studio** exports a listing ZIP with printable files, views, dimensions, numbered assembly art and your own license. Path tracing is available for a separate isometric PNG.
+For the same folder, output choices, and preset, select **Retry failed models** or **Resume unfinished models**. The desktop app keeps the eight most recent batch records locally.
 
-New scenes use millimeters. Set STL / OBJ units before opening an inch or meter model. Older projects retain their recorded scale. The new project format stores nested transforms, paint, materials and camera settings. Keep a copy of your original project when exchanging files with older versions.
+To share one design, open **Publish visible parts**, add assembly instructions and license terms, and choose **Create listing ZIP**. The archive includes the assembly 3MF, individual STL files, dimensions, listing photos, a numbered exploded view, and optional video.
 
-## More projects to try
+## Five workspaces, one scene
 
-- **Give a handle some grip.** In **Surface**, wrap a pattern around the handle with cylindrical projection. Adjust the repeat and depth, then export the textured STL.
-- **Turn a photo into a lithophane.** In **Build → Edit → Lithophane**, choose a photo and set the plate thickness. Thinner areas let more light through, revealing the image when you backlight the print.
-- **Make a box with a matching lid.** In **Build → Generators**, enter the dimensions, wall thickness, and lid clearance. Generate both pieces together.
-- **Investigate a troublesome STL.** Check for open edges with the mesh inspector, run **Auto-repair**, then inspect the result again before slicing.
+| Workspace | What you can do |
+| --- | --- |
+| **Library** | Save scene snapshots with thumbnails, tags, and favorites. Search cards or index a model folder in place. Byte-identical files can be skipped. Geometry fingerprints help spot the same shape even when its position or triangle order changes. |
+| **Build** | Combine, subtract, intersect, split, cut, extrude, or emboss meshes. Measure distances and inspect capped sections. Generate boxes, lids, caps, threads, lithophanes, terrain, and SVG reliefs. Make mirrored copies, arrays, and exploded assemblies. |
+| **Surface** | Paint with crease-aware or smooth fills, mask faces by angle, and map colors to up to 16 filament slots. Apply one of 23 procedural patterns, an image, or text using planar, cylindrical, spherical, triplanar, or stamp projection. Preview displacement and control detail with subdivision and decimation. |
+| **Print** | Save printer and material profiles, create a calibration cube, and compensate a copy. Inspect edges, overhangs, and wall thickness. Compare orientations and segmentation plans. Hollow solids, add drains, arrange parts, generate supports, and add a raft or brim. |
+| **Studio** | Choose materials, environment lighting, and backdrops. Save cameras and render presets. Export supersampled PNGs, a path-traced isometric image, or an MP4 turntable. Render folders and package listings. |
+
+### Edit without losing the original
+
+- **Variants and recipes.** Add steps such as resize, smooth, weld, hollow, ridges, or crosshatch. Reorder or disable steps, then choose **Create variant · keep original**. Keep the hidden source so you can reopen the recipe with **Edit selected variant**. Save a recipe locally to reuse it on another model.
+- **Repair and compare.** Use **Repair center** to weld nearby vertices, fill holes, or rebuild a mesh with voxels. Compare the new copy with the source. Surface comparison samples the active object's triangle centers against the reference. Swap the selection order to check the reverse direction.
+- **Inspect the result.** Use wireframe, X-ray, overhang colors, or a moving cross section. Gray wall samples indicate that no opposing face was found. Fine defects can fall between samples. Check painted regions and UVs after operations that create new faces.
+- **Undo and recover.** The history timeline retains up to 25 edits within a memory budget. Transform-only edits share geometry snapshots. Enable autosave for two recovery generations. Use **Save .swh** for a portable project you control.
+
+Use **Ctrl+K** to find tools by name, **Ctrl+Z** and **Ctrl+Y** to undo and redo, or **F1** for [the full guide](HELP.md). Resize or collapse the tools panel to give the viewport more room.
+
+### More projects to try
+
+- **Give a handle some grip.** Wrap a honeycomb pattern around it with cylindrical projection. Adjust repeat and depth, preview the relief, then export the displaced STL.
+- **Turn a photo into a lithophane.** In **Build → Edit → Lithophane**, choose a photo and set the plate thickness. Backlighting reveals the image through the thinner regions.
+- **Make a box with a matching lid.** In **Build → Generators**, enter the dimensions, wall thickness, and lid clearance. Use the fits calculator to choose allowances.
+- **Arrange several copies.** Ctrl-click parts to select them together. Use align, distribute, mirror, array, or snap to grid, then check the layout against your print bed.
 
 ## Which file should I save?
 
-| What you want to do | Format |
+| Format | Open | Save | Best use |
+| --- | :---: | :---: | --- |
+| **SWH** | Yes | Yes | Resume editing with the scene hierarchy, transforms, geometry, paint, materials, visibility, camera, and recorded scale. Keep a backup before exchanging projects with older versions. |
+| **3MF** | Yes | Yes | Send several parts, dimensions, and color information to a slicer. The desktop reader resolves component files packaged inside the archive. |
+| **STL** | Binary or ASCII | Binary | Print a single part, including physical relief. Set source units on import. Studio's STL export carries geometry only. Save a project to keep paint. |
+| **OBJ** | Yes | Yes | Exchange mesh geometry with other editors. |
+| **GLB / glTF** | Both | GLB | Share a model or scene with materials. A self-contained GLB is easier to move between machines. |
+| **PLY** | — | Binary | Export a selected mesh for other geometry tools. |
+| **SVG** | Filled paths | — | Extrude artwork at a chosen physical size with **SVG relief**. |
+| **PNG / MP4** | — | Both | Save a still image or rotating preview. Images can also serve as inputs to individual modeling tools. |
+| **ZIP** | — | Listing | Package visible parts, instructions, metadata, and media for distribution. |
+
+**Moving between slicers.** Studio supports handoff to OrcaSlicer, Bambu Studio, PrusaSlicer, and Cura in their default Windows locations. For a custom installation, export 3MF and open it manually. Keep your original slicer project. Vendor settings, support data, and material assignments may change during interchange. **Export palette 3MF** groups faces by nearest color. Keep the groups aligned and assign filaments in the slicer.
+
+**Scale checks.** A painted, mirrored box with a translated build position passed five native round trips for each of six 3MF units — micron, millimeter, centimeter, inch, foot, and meter. Dimensions and center stayed within 0.0002 mm of the expected values on that fixture. This measures file conversion accuracy. Physical print tolerances depend on the printer and material.
+
+## Performance on a million-triangle model
+
+A release build processed an indexed sphere with **1,046,528 triangles** on one Windows workstation. The desktop timings include communication with WebView2 and polling for UI completion. The 3MF export also included a small reference box.
+
+| Operation | Rust handler | Desktop elapsed time |
+| --- | ---: | ---: |
+| Mesh inspection | 124 ms | 381 ms |
+| Orientation recommendation | 60 ms | 233 ms |
+| 3MF export | 349 ms | 725 ms |
+
+The project handler took **185 ms for the first save** and **52 ms after moving the sphere**. A bounded 128 MiB cache lets Studio reuse compressed geometry from the previous save. Every project file remains self-contained. These save times exclude scene collection and file dialogs.
+
+See [the qualification report](QUALIFICATION.md) for memory measurements, comparison with JavaScript, slicer results, and test commands. The candidate installers are unsigned. A Cura 5.2.1 session crashed during inspection and a repeat import succeeded. Physical print tests, minimum-spec hardware checks, and additional installer and slicer workflows remain open.
+
+## How the desktop app works
+
+| Layer | Responsibilities |
 | --- | --- |
-| Come back and edit the scene later | `.swh` project |
-| Send several parts to a slicer together | 3MF with dimensions in millimeters and per-object display colors |
-| Print one part or keep a raised surface pattern | Binary STL |
-| Share a 3D model with materials | GLB |
-| Publish a still image or a rotating preview | PNG or MP4 |
+| [Editor](src/main.js) and [viewer](src/lib/viewer.js) | Tauri 2 hosts the Three.js editor in WebView2. JavaScript manages the scene, selection, tools, and GPU rendering. |
+| [Native bridge](src/lib/engine.js) and [Rust engine](src-tauri/src/engine.rs) | Binary messages carry mesh buffers and transforms to background tasks. Rust handles ordinary binary STL, measurements, orientation scoring, and geometry export. |
+| [Solid operations](src-tauri/src/solid.rs) | Manifold, meshoptimizer, and spatial queries handle Boolean operations, segmentation, repair, simplification, hollowing, supports, and surface measurements. |
+| [3MF](src-tauri/src/three_mf.rs), [projects](src-tauri/src/archive.rs), and [storage](src-tauri/src/storage.rs) | Native code resolves assemblies, validates project records, compresses geometry, stages file replacements, and maintains recovery copies. |
+| [Modifier jobs](src/lib/modifier-jobs.js) and [history](src/lib/scene.js) | Recipes combine native steps with browser workers for smoothing, textures, filled repair, and remeshing. Undo entries can share unchanged geometry. |
+| [Batch history](src/lib/batch.js) and [video](src-tauri/src/video.rs) | Jobs track results by input and settings. WebGL renders frames, and Rust streams them to a local FFmpeg with libx264 when available. |
 
-You can open STL (binary or ASCII), OBJ, GLB, glTF, and 3MF models. OBJ and PLY exports are also available.
+The browser preview uses JavaScript alternatives for many geometry operations. Use the desktop build for folder indexing, native file dialogs, cross-file 3MF assemblies, and installed slicer integration.
 
-Press **Ctrl+K** to find a tool by name, **Ctrl+Z** to undo an edit, or **F1** to open the [user guide](HELP.md). For a quick explanation of a setting, hover over its **?** icon.
+## Build from source
 
-## For developers
+For the Windows candidate, install Git, Node.js 24 with npm, Rust with the MSVC toolchain, Visual Studio C++ Build Tools with the Windows SDK, CMake, and the WebView2 Runtime. A clean build needs network access for dependencies, including the pinned Manifold sources.
 
-<details>
-<summary>Architecture, local setup, builds, and tests</summary>
+Run these commands in PowerShell from a directory where you want a new checkout. If you already have the branch checked out, start at `npm ci` in the repository root.
 
-The Windows app uses Tauri 2 and WebView2. Three.js renders the scene with WebGL. Rust handles native dialogs, file access, batch output, and autosave.
-
-### Architecture
-
-```
-stlwarehouse-3d-build-render/
-├── index.html                  # top command bar + three-section sidebar UI
-├── HELP.md                     # master help content (rendered by the help modal)
-├── design-system/stlwarehouse/ # design tokens & component specs
-├── src/
-│   ├── main.js                 # UI wiring for shared workspace controls
-│   ├── style.css
-│   └── lib/
-│       ├── viewer.js           # three.js scene, multi-object root, picking, BVH
-│       ├── scene.js            # SceneManager + snapshot undo/redo history
-│       ├── materials.js        # material modes + gradient shader + presets
-│       ├── lighting.js         # HDR env maps + light presets
-│       ├── background.js       # background shell options
-│       ├── export.js           # PNG export + 360 turntable render
-│       ├── batch.js            # batch loop over a folder of models
-│       ├── progress.js         # batch progress overlay + cancellation
-│       ├── project.js          # .swh project save/open + autosave
-│       ├── threemf.js          # 3MF (ZIP+XML) parser
-│       ├── threemf-export.js   # 3MF writer
-│       ├── ffmpeg.js           # ffmpeg-core (WASM) loader
-│       ├── help.js             # help modal + per-feature help dots
-│       ├── hover-preview.js    # paint hover cursor (face + brush preview)
-│       ├── tauri.js            # invoke() wrappers + base64 helpers
-│       ├── build/              # Build-section tools
-│       │   ├── primitives.js   # parametric shape gallery
-│       │   ├── boolean.js, boolean-bake.js, csg-*.js   # CSG (worker-accelerated)
-│       │   ├── split.js        # plane split via half-space brush
-│       │   ├── cutters.js      # 8 cut types (planar → puzzle) as CSG
-│       │   ├── connectors.js   # dowel / magnet / screw cut hardware
-│       │   ├── recommended-cut.js, overhang.js, auto-orient.js
-│       │   ├── intelligent-cut.js  # min-support + bed-fit cut planning
-│       │   ├── extrude.js, text.js, emboss.js
-│       │   ├── lithophane.js, litho-placement.js
-│       │   ├── meshops.js, meshkernel.js, repair-pipeline.js
-│       │   ├── voxel-remesh.js, heightmap.js   # remesh + terrain
-│       │   ├── hollow.js, inflate.js, densify.js, supports.js
-│       │   ├── nesting.js, printbed.js, printability.js
-│       │   ├── parametric-box.js, threads.js, fits.js, raft.js
-│       │   ├── align.js, array.js, mirror.js, explode.js, section-cap.js
-│       │   ├── measure.js, modify.js, exporters.js
-│       │   ├── overhang-overlay.js, paint.js
-│       │   └── csg-worker.js   # off-main-thread CSG worker
-│       └── texture/            # Texture-section pipeline
-│           ├── patterns.js     # 23 procedural heightmap patterns
-│           ├── heightmap.js    # heightmap representation + sampling
-│           ├── mapping.js      # projection modes
-│           ├── displacement.js # multi-layer normal displacement
-│           ├── subdivision.js  # midpoint subdivision
-│           ├── decimation.js   # QEM edge-collapse decimator
-│           └── exporter.js     # binary STL writer
-├── public/
-│   ├── img/environments/       # HDR environment presets
-│   ├── ffmpeg/                 # bundled ffmpeg-core WASM
-│   ├── models/                 # sample models (used by the test suite)
-│   └── icon.png
-└── src-tauri/
-    ├── Cargo.toml
-    ├── tauri.conf.json         # product: STLWarehouse Studio
-    ├── icons/                  # app icons for all bundle targets
-    └── src/                    # CLI args, presets, batch file I/O, dialogs,
-                                # project I/O, autosave
+```powershell
+git clone --branch feature/stlwarehouse-studio https://github.com/alexzogh/stlwarehouse-3d-build-render.git
+Set-Location stlwarehouse-3d-build-render
+npm ci
+npm run tauri -- dev
 ```
 
-#### Rust ↔ JS boundary
+Stop the development server with **Ctrl+C**. To build the Windows executable and both installers, run `npm run tauri -- build`. Find the executable under `src-tauri/target/release/` and the installers under `bundle/msi/` and `bundle/nsis/` inside that directory.
 
-- Desktop model imports use binary IPC (`read_model_bytes`).
-- Single outputs (screenshots, STL export) use the native save dialog
-  (`save_output_file`).
-- Batch outputs use a per-run subfolder under `Studio renders` (`save_batch_output`).
-- `.swh` projects are ZIP containers: `project.json` + `geo/<n>.bin`
-  geometry blobs.
+### Run the checks
 
-### Development
-
-```bash
-npm install
-npm run tauri dev      # hot-reload dev loop (vite on :1420)
+```powershell
+npm test
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+npm run test:engine
+npm run test:desktop
 ```
 
-### Build
+For the 13 browser suites, build the frontend with `npm run build`, then start `npm run preview -- --port 4174 --strictPort`. In another terminal at the repository root, run `node tools/run-browser-tests.mjs`. Keep the preview files unchanged during the run. See [reproduction instructions](QUALIFICATION.md#reproduce) for optional slicing, video, extended batch, and benchmark checks.
 
-```bash
-npm run tauri build    # release exe + NSIS/MSI installers
-```
+## What's next
 
-Outputs land in `src-tauri/target/release/` and
-`src-tauri/target/release/bundle/`.
-
-### Tests
-
-The project has two test layers:
-
-- **Unit tests** — pure geometry/logic tests that run in Node without a
-  browser (13 files: mesh kernel, CSG, cut types, connectors, lithophane,
-  hollow, inflate, nesting, supports, parametric packs, project format,
-  printability, intelligent cut + paint).
-- **Browser tests** — headless-Chrome (Puppeteer) tests against the built
-  frontend (13 files: smoke test, sidebar features, the full feature set,
-  cut/densify/hollow/inflate/nesting/parametric-box/supports, speed, and the
-  intelligent cut + paint suite).
-
-```bash
-npm run build
-npx vite preview --port 4174 --strictPort   # keep this running
-node tools/run-unit-tests.mjs               # unit suite
-node tools/run-browser-tests.mjs            # browser suite (sequential)
-```
-
-Browser tests launch headless Chrome with SwiftShader software rendering.
-Tauri `invoke` calls fail outside the desktop app and are ignored — the app
-boots and renders regardless.
-
-</details>
+The [next 20 proposed enhancements](ROADMAP.md) start with reopening exports for verification, previewing slicer-specific bed placement, and reporting 3MF compatibility before saving. Later proposals cover project checkpoints, assembly constraints, joint calibration, multi-plate planning, and a restartable production queue. These are future plans.
 
 ## License
 

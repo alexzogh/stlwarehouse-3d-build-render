@@ -378,7 +378,8 @@ Use **Library** to keep local snapshots, **Build** for geometry, **Surface** for
 - **Selected → STL** writes only the selected object as binary STL.
 - **Screenshot** saves a supersampled PNG (1x/2x/4x).
 - **Create 360** renders a turntable MP4 (duration, fps, resolution are
-  configurable) using bundled ffmpeg-core WASM.
+  configurable). Studio uses a local FFmpeg executable when available and
+  falls back to the bundled WebAssembly encoder when no executable is found.
 
 ### View presets
 - Save / load / delete the full render configuration (material, lighting,
@@ -386,8 +387,8 @@ Use **Library** to keep local snapshots, **Build** for geometry, **Surface** for
 
 ### Batch folder
 - Load a folder of models and run *create image* and/or *create 360* on
-  every model, with progress and cancellation. Outputs are written next to
-  the sources.
+  every model, with progress and cancellation. Each new run creates a
+  subfolder under `Studio renders/` in the selected source folder.
 
 ## Surface
 
@@ -405,8 +406,9 @@ subdivided so the detail lands on geometry. Export writes binary STL.
   - **Smooth fill** is the baseline crease-bounded flood fill (normal similarity).
   - **Fill part** fills the entire connected component under the cursor.
   - **Brush / Eraser** paint (or reset) a circular region around the click.
-- Colors are stored per face as vertex colors, so they survive STL/OBJ export
-  and render through a dedicated vertexColors material. Every click is one
+- Studio stores face paint as vertex colors. Save a **.swh** project to keep
+  editable paint or use **3MF** for color interchange. Check colors in the
+  receiving app. STL export carries geometry only. Every click is one
   undoable step. **Clear paint** removes all paint from the selected object and
   restores its normal material.
 
@@ -535,9 +537,9 @@ subdivided so the detail lands on geometry. Export writes binary STL.
 ### 21. Batch render — a whole folder at once
 - Point the **Batch folder** panel at a directory of models and render every
   one in a single run: a supersampled **PNG** image and/or a **360° turntable
-  MP4** per model. Live progress, per-model status and cancel; outputs are
-  written next to the sources, so a full catalog of product shots or turntables
-  takes a few clicks.
+  MP4** per model. Use **Recent batches** to check progress. Choose **Resume
+  unfinished models** or **Retry failed models** with the same folder,
+  output choices, and preset to continue in the same output directory.
 
 ## Keyboard shortcuts
 

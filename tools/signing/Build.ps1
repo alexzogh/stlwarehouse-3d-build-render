@@ -49,12 +49,12 @@ try {
     $archive = Join-Path $target 'signed'
     $work = Join-Path $target "signing-work/$name"
     $release = New-Item -ItemType Directory -Path "$work/release"
-    $stage = New-Item -ItemType Directory -Path "$work/verified"
+    $stage = New-Item -ItemType Directory -Path "$work/staging"
     $app = 'stlwarehouse-build-render.exe'
     $prefix = "STLWarehouse.Studio_$($version)_x64"
     $portable = "$stage/$prefix-portable.exe"
     Copy-Item -LiteralPath "$target/release/$app" -Destination $portable
-    Copy-Item -LiteralPath $portable -Destination $release.FullName
+    Copy-Item -LiteralPath "$target/release/$app" -Destination "$release/$app"
     & $tool.FullName sign /sha1 $thumb /fd SHA256 /tr $settings.timestampUrl /td SHA256 $portable
 
     # Pass only the validated signing fields, never arbitrary local build hooks.

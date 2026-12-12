@@ -1,0 +1,2304 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>STLWarehouse 3d build and render</title>
+  <link rel="icon" type="image/png" href="/icon.png" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+
+<body>
+  <!-- Icon sprite (Lucide-style, stroke = currentColor) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-plus-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M6 9h.01"/><path d="M10 9h.01"/><path d="M14 9h.01"/><path d="M18 9h.01"/><path d="M6 13h.01"/><path d="M18 13h.01"/><path d="M10 13h4"/><path d="M8 16h8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M2 12h20"/><path d="m15 19-3 3-3-3"/><path d="m19 9 3 3-3 3"/><path d="m5 9-3 3 3 3"/><path d="m9 5 3-3 3 3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+    <symbol id="i-waves" viewBox="0 0 24 24"><path d="M2 7q2.5-3.5 5 0t5 0 5 0 5 0"/><path d="M2 12q2.5-3.5 5 0t5 0 5 0 5 0"/><path d="M2 17q2.5-3.5 5 0t5 0 5 0 5 0"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><path d="m16 10 6-4v12l-6-4"/><rect width="14" height="12" x="2" y="6" rx="2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></symbol>
+    <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.47 14.48 20 20"/></symbol>
+    <symbol id="i-combine" viewBox="0 0 24 24"><rect width="12" height="12" x="3" y="3" rx="1"/><rect width="12" height="12" x="9" y="9" rx="1"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l13 8-13 8V4z"/></symbol>
+    <symbol id="i-droplet" viewBox="0 0 24 24"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></symbol>
+    <symbol id="i-lightbulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5a6 6 0 0 0-12 0c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/></symbol>
+    <symbol id="i-extrude" viewBox="0 0 24 24"><rect width="16" height="9" x="4" y="12" rx="1"/><path d="M12 3v7"/><path d="m8 7 4-4 4 4"/></symbol>
+    <symbol id="i-support" viewBox="0 0 24 24"><path d="M4 5h16"/><path d="M7 5v14"/><path d="M12 5v14"/><path d="M17 5v14"/><path d="M4 19h16"/></symbol>
+    <symbol id="i-inflate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M12 3v5"/><path d="m9.5 5.5 2.5-2.5 2.5 2.5"/><path d="M12 21v-5"/><path d="m9.5 18.5 2.5 2.5 2.5-2.5"/><path d="M3 12h5"/><path d="m5.5 9.5-2.5 2.5 2.5 2.5"/><path d="M21 12h-5"/><path d="m18.5 9.5 2.5 2.5-2.5 2.5"/></symbol>
+    <symbol id="i-densify" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="1"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="i-cap" viewBox="0 0 24 24"><path d="M5 13a7 7 0 0 1 14 0"/><path d="M4 13h16v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-align" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="1"/><rect width="8" height="12" x="13" y="3" rx="1"/><path d="M3 17h18"/><path d="M3 21h18"/></symbol>
+    <symbol id="i-mirror" viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="3 3"/><path d="M8 7 4 12l4 5Z"/><path d="m16 7 4 5-4 5Z"/></symbol>
+    <symbol id="i-explode" viewBox="0 0 24 24"><rect width="6" height="6" x="9" y="9" rx="1"/><path d="m5 5 2.5 2.5"/><path d="m19 5-2.5 2.5"/><path d="m5 19 2.5-2.5"/><path d="m19 19-2.5-2.5"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/></symbol>
+    <symbol id="i-mountain" viewBox="0 0 24 24"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></symbol>
+    <symbol id="i-heatmap" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 17V9"/><path d="M12 17V5"/><path d="M17 17v-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-command" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+  </svg>
+
+  <div id="app">
+    <!-- ======================= Top command bar ======================= -->
+    <header id="topbar">
+      <div class="brand">
+        <img src="/assets/logo.svg" alt="" class="brand-logo" onerror="this.style.display='none'" />
+        <div class="brand-text">
+          <h1>STLWarehouse</h1>
+          <p class="subtitle">3d build and render</p>
+        </div>
+      </div>
+
+      <nav id="section-tabs" role="tablist" aria-label="Workspace sections">
+        <button class="tab active" role="tab" aria-selected="true" data-section="build">
+          <svg class="ic" aria-hidden="true"><use href="#i-box" /></svg>Build
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-section="render">
+          <svg class="ic" aria-hidden="true"><use href="#i-sun" /></svg>Render
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-section="texture">
+          <svg class="ic" aria-hidden="true"><use href="#i-layers" /></svg>Texture
+        </button>
+      </nav>
+
+      <div class="topbar-spacer"></div>
+
+      <div class="topbar-group" role="group" aria-label="History">
+        <button id="btn-undo" class="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo">
+          <svg class="ic" aria-hidden="true"><use href="#i-undo" /></svg>
+        </button>
+        <button id="btn-redo" class="icon-btn" title="Redo (Ctrl+Y)" aria-label="Redo">
+          <svg class="ic" aria-hidden="true"><use href="#i-redo" /></svg>
+        </button>
+        <button id="btn-history-timeline" class="icon-btn" title="History timeline" aria-label="History timeline">
+          <svg class="ic" aria-hidden="true"><use href="#i-clock" /></svg>
+        </button>
+      </div>
+
+      <div class="topbar-divider" aria-hidden="true"></div>
+
+      <button id="btn-command-palette" class="icon-btn" title="Command palette (Ctrl+K)" aria-label="Command palette">
+        <svg class="ic" aria-hidden="true"><use href="#i-command" /></svg>
+      </button>
+
+      <div class="topbar-group" role="group" aria-label="Model files">
+        <button id="btn-open-file" class="icon-btn" title="Open file" aria-label="Open file">
+          <svg class="ic" aria-hidden="true"><use href="#i-folder-open" /></svg>
+        </button>
+        <button id="btn-add-file" class="icon-btn" title="Add to scene" aria-label="Add to scene">
+          <svg class="ic" aria-hidden="true"><use href="#i-plus-square" /></svg>
+        </button>
+        <button id="btn-open-folder" class="icon-btn" title="Open folder (batch)" aria-label="Open folder">
+          <svg class="ic" aria-hidden="true"><use href="#i-folder" /></svg>
+        </button>
+      </div>
+
+      <div class="topbar-divider" aria-hidden="true"></div>
+
+      <details class="shortcuts-pop" id="shortcuts-pop">
+        <summary class="icon-btn" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+          <svg class="ic" aria-hidden="true"><use href="#i-keyboard" /></svg>
+        </summary>
+        <div class="pop" role="dialog" aria-label="Keyboard shortcuts">
+          <h3>Keyboard shortcuts</h3>
+          <dl>
+            <div><dt><kbd>Ctrl</kbd><span>+</span><kbd>Z</kbd></dt><dd>Undo</dd></div>
+            <div><dt><kbd>Ctrl</kbd><span>+</span><kbd>Y</kbd></dt><dd>Redo</dd></div>
+            <div><dt><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>Z</kbd></dt><dd>Redo</dd></div>
+            <div><dt><kbd>Del</kbd></dt><dd>Delete selected object</dd></div>
+            <div><dt><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd></dt><dd>Command palette</dd></div>
+            <div><dt><kbd>Ctrl</kbd><span>+</span><kbd>click</kbd></dt><dd>Add to selection</dd></div>
+            <div><dt><kbd>Right-click</kbd></dt><dd>Object context menu</dd></div>
+          </dl>
+        </div>
+      </details>
+
+      <button id="btn-help" class="icon-btn" title="Help (F1)" aria-label="Help">
+        <svg class="ic" aria-hidden="true"><use href="#i-help" /></svg>
+      </button>
+    </header>
+
+    <div id="main-row">
+      <!-- ======================= Tool sidebar ======================= -->
+      <aside id="sidebar">
+        <!-- Shared: viewport -->
+        <details class="panel" open>
+          <summary>
+            <svg class="ic panel-ic" aria-hidden="true"><use href="#i-eye" /></svg>
+            <h2>Viewport</h2>
+            <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+          </summary>
+          <div class="panel-body">
+            <label class="field field-check">
+              <input type="checkbox" id="auto-rotate" />
+              <span>Auto-rotate</span>
+            </label>
+          </div>
+        </details>
+
+        <!-- ============ BUILD SECTION ============ -->
+        <div id="section-build">
+          <!-- Sub-tab bar (feature: build sidebar tabs). The existing panels
+               below are moved into the groups at boot by main.js (see
+               SUBTAB_PANELS); new panels live directly in their group. -->
+          <div id="build-subtabs" class="subtab-bar" role="tablist" aria-label="Build tool groups">
+            <button class="subtab active" role="tab" aria-selected="true" data-subtab="shape">Shape</button>
+            <button class="subtab" role="tab" aria-selected="false" data-subtab="edit">Edit</button>
+            <button class="subtab" role="tab" aria-selected="false" data-subtab="generators">Generators</button>
+            <button class="subtab" role="tab" aria-selected="false" data-subtab="print">Print Prep</button>
+          </div>
+
+          <div class="subtab-group" data-group="shape">
+            <!-- Cross section (feature: clipping slider) -->
+            <details class="panel" id="panel-cross-section">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-scissors" /></svg>
+                <h2>Cross section</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Slice the scene open to inspect the interior. The print bed is never clipped.</p>
+                <label class="field field-check">
+                  <input type="checkbox" id="clip-enabled" />
+                  <span>Enable clipping</span>
+                </label>
+                <label class="field">
+                  <span>Axis</span>
+                  <select id="clip-axis">
+                    <option value="x" selected>X</option>
+                    <option value="y">Y</option>
+                    <option value="z">Z</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Position</span>
+                  <input type="range" id="clip-position" min="0" max="1" step="0.005" value="1" />
+                </label>
+                <div id="clip-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Recent files (feature: recent files) -->
+            <details class="panel" id="panel-recent-files">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-folder-open" /></svg>
+                <h2>Recent files</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Models you opened or dropped recently. Click one to open it.</p>
+                <div id="recent-list" class="object-list"></div>
+                <div class="btn-row">
+                  <button id="btn-recent-clear" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-x" /></svg>Clear list
+                  </button>
+                </div>
+              </div>
+            </details>
+
+            <!-- Project (feature: .swh project files + autosave) -->
+            <details class="panel" id="panel-project">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-save" /></svg>
+                <h2>Project</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Save the whole scene — geometry, transforms, colors and visibility — as a .swh project file.</p>
+                <div class="btn-row">
+                  <button id="btn-project-save" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-save" /></svg>Save .swh
+                  </button>
+                  <button id="btn-project-open" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-upload" /></svg>Open .swh
+                  </button>
+                </div>
+                <label class="field field-check">
+                  <input type="checkbox" id="autosave-enabled" checked />
+                  <span>Autosave every 2 minutes</span>
+                </label>
+                <div id="project-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+          </div>
+
+          <div class="subtab-group hidden" data-group="edit">
+            <!-- Align & distribute (feature: align/distribute) -->
+            <details class="panel" id="panel-align">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-align" /></svg>
+                <h2>Align &amp; distribute</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Lines up two or more selected objects (Ctrl+click to add to the selection). Uses world-space bounding boxes.</p>
+                <div class="btn-row">
+                  <button id="btn-align-x-min" class="btn btn-sm" title="Align left edges (min X)">Left</button>
+                  <button id="btn-align-x-center" class="btn btn-sm" title="Center on X">Mid X</button>
+                  <button id="btn-align-x-max" class="btn btn-sm" title="Align right edges (max X)">Right</button>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-align-y-min" class="btn btn-sm" title="Align bottoms (min Y)">Bottom</button>
+                  <button id="btn-align-y-center" class="btn btn-sm" title="Center on Y">Mid Y</button>
+                  <button id="btn-align-y-max" class="btn btn-sm" title="Align tops (max Y)">Top</button>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-align-z-min" class="btn btn-sm" title="Align front edges (min Z)">Front</button>
+                  <button id="btn-align-z-center" class="btn btn-sm" title="Center on Z">Mid Z</button>
+                  <button id="btn-align-z-max" class="btn btn-sm" title="Align back edges (max Z)">Back</button>
+                </div>
+                <label class="field field-check">
+                  <input type="checkbox" id="align-reference-world" />
+                  <span>Align to world origin instead of selection</span>
+                </label>
+                <div class="btn-row">
+                  <button id="btn-distribute-x" class="btn">Distribute X</button>
+                  <button id="btn-distribute-z" class="btn">Distribute Z</button>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-center-xz" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-move" /></svg>Center selection on origin
+                  </button>
+                </div>
+                <div id="align-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Mirror (feature: mirror) -->
+            <details class="panel" id="panel-mirror">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-mirror" /></svg>
+                <h2>Mirror</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Mirrors the selected object's geometry across a plane. "Copy" keeps the original and adds a mirrored duplicate.</p>
+                <label class="field">
+                  <span>Axis</span>
+                  <select id="mirror-axis">
+                    <option value="x" selected>X</option>
+                    <option value="y">Y</option>
+                    <option value="z">Z</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Mirror through</span>
+                  <select id="mirror-through">
+                    <option value="object" selected>Object center</option>
+                    <option value="world">World origin</option>
+                  </select>
+                </label>
+                <div class="btn-row">
+                  <button id="btn-mirror" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-mirror" /></svg>Mirror in place
+                  </button>
+                  <button id="btn-mirror-copy" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-copy" /></svg>Mirror as copy
+                  </button>
+                </div>
+                <div id="mirror-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Array (feature: array) -->
+            <details class="panel" id="panel-array">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-grid" /></svg>
+                <h2>Array</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Generates linear, radial and stacked patterns of copies. The original object is never modified.</p>
+                <label class="field">
+                  <span>Pattern</span>
+                  <select id="array-type">
+                    <option value="linear" selected>Linear</option>
+                    <option value="radial">Radial (ring)</option>
+                    <option value="stack">Stack (vertical)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Count</span>
+                  <input type="number" id="array-count" min="2" max="200" step="1" value="4" />
+                </label>
+                <div id="array-linear-fields">
+                  <div class="transform-grid">
+                    <label class="field"><span>Step X</span><input type="number" id="array-step-x" step="0.1" value="1" /></label>
+                    <label class="field"><span>Step Y</span><input type="number" id="array-step-y" step="0.1" value="0" /></label>
+                    <label class="field"><span>Step Z</span><input type="number" id="array-step-z" step="0.1" value="0" /></label>
+                  </div>
+                </div>
+                <div id="array-radial-fields" class="hidden">
+                  <label class="field">
+                    <span>Sweep (°)</span>
+                    <input type="number" id="array-radial-angle" min="1" max="360" step="1" value="360" />
+                  </label>
+                  <label class="field">
+                    <span>Ring radius (0 = auto)</span>
+                    <input type="number" id="array-radial-radius" min="0" step="0.1" value="0" />
+                  </label>
+                  <label class="field">
+                    <span>Ring axis</span>
+                    <select id="array-radial-axis">
+                      <option value="y" selected>Y (vertical)</option>
+                      <option value="x">X</option>
+                      <option value="z">Z</option>
+                    </select>
+                  </label>
+                </div>
+                <div id="array-stack-fields" class="hidden">
+                  <label class="field">
+                    <span>Gap between copies</span>
+                    <input type="number" id="array-stack-gap" step="0.05" value="0" />
+                  </label>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-array-generate" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-grid" /></svg>Generate array
+                  </button>
+                </div>
+                <div id="array-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Exploded view (feature: exploded view) -->
+            <details class="panel" id="panel-explode">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-explode" /></svg>
+                <h2>Exploded view</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Slides every object outward from the scene center so assemblies can be inspected. Non-destructive: drag back to 0 to reassemble.</p>
+                <label class="field">
+                  <span>Spread</span>
+                  <input type="range" id="explode-factor" min="0" max="1" step="0.01" value="0" />
+                </label>
+                <div class="btn-row">
+                  <button id="btn-explode-reset" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-undo" /></svg>Reassemble
+                  </button>
+                </div>
+                <div id="explode-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Capped section (feature: capped section) -->
+            <details class="panel" id="panel-section-cap">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-cap" /></svg>
+                <h2>Capped section</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">A REAL cut (unlike the visual clipping slider): slices the selected object with a plane and caps the opening via CSG. The result is added as a new object.</p>
+                <label class="field">
+                  <span>Axis</span>
+                  <select id="section-axis">
+                    <option value="x" selected>X</option>
+                    <option value="y">Y</option>
+                    <option value="z">Z</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Cut position (0–1 of bbox)</span>
+                  <input type="range" id="section-fraction" min="0" max="1" step="0.01" value="0.5" />
+                </label>
+                <label class="field">
+                  <span>Keep</span>
+                  <select id="section-keep">
+                    <option value="below" selected>Low side</option>
+                    <option value="above">High side</option>
+                  </select>
+                </label>
+                <div class="btn-row">
+                  <button id="btn-section-cap" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-cap" /></svg>Cut &amp; cap
+                  </button>
+                </div>
+                <div id="section-cap-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+          </div>
+
+          <div class="subtab-group hidden" data-group="generators">
+            <!-- Threads (feature: metric thread generator + fit calculator) -->
+            <details class="panel" id="panel-threads">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-waves" /></svg>
+                <h2>Threads</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">ISO 60° metric coarse threads (M3–M24) built as helical sweeps, plus a planning-grade fit calculator.</p>
+                <label class="field">
+                  <span>Size</span>
+                  <select id="thread-size"></select>
+                </label>
+                <label class="field">
+                  <span>Type</span>
+                  <select id="thread-type">
+                    <option value="bolt" selected>Bolt (external)</option>
+                    <option value="nut">Nut (internal)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Length (mm)</span>
+                  <input type="number" id="thread-length" min="1" max="200" step="1" value="20" />
+                </label>
+                <div id="thread-fit-fields">
+                  <label class="field">
+                    <span>Fit class</span>
+                    <select id="thread-fit">
+                      <option value="tight">Tight (close fit)</option>
+                      <option value="normal" selected>Normal (6H/6g-like)</option>
+                      <option value="loose">Loose (free fit)</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Scene scale (mm per unit)</span>
+                  <input type="number" id="thread-scale" min="0.1" max="1000" step="0.5" value="10" />
+                </label>
+                <div class="btn-row">
+                  <button id="btn-thread-generate" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>Generate thread
+                  </button>
+                  <button id="btn-thread-fit-info" class="btn">Fit info</button>
+                </div>
+                <div id="thread-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Heightmap terrain (feature: heightmap generator) -->
+            <details class="panel" id="panel-heightmap">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-mountain" /></svg>
+                <h2>Heightmap terrain</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Procedural terrain: seeded value-noise heightmaps turned into watertight solids (top surface + skirt walls + base).</p>
+                <label class="field">
+                  <span>Type</span>
+                  <select id="heightmap-type"></select>
+                </label>
+                <div class="transform-grid">
+                  <label class="field"><span>Resolution</span><input type="number" id="heightmap-res" min="16" max="512" step="16" value="128" /></label>
+                  <label class="field"><span>Seed</span><input type="number" id="heightmap-seed" min="0" step="1" value="1" /></label>
+                </div>
+                <div class="transform-grid">
+                  <label class="field"><span>Size (units)</span><input type="number" id="heightmap-size" min="0.1" step="0.1" value="2" /></label>
+                  <label class="field"><span>Height (units)</span><input type="number" id="heightmap-height" min="0.01" step="0.05" value="0.5" /></label>
+                </div>
+                <label class="field">
+                  <span>Detail (octaves)</span>
+                  <input type="range" id="heightmap-octaves" min="1" max="8" step="1" value="5" />
+                </label>
+                <div class="btn-row">
+                  <button id="btn-heightmap-generate" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-mountain" /></svg>Generate terrain
+                  </button>
+                  <button id="btn-heightmap-reroll" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-refresh" /></svg>New seed
+                  </button>
+                </div>
+                <div id="heightmap-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Fits calculator (feature: fits calculator) -->
+            <details class="panel" id="panel-fits">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-ruler" /></svg>
+                <h2>Fits calculator</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Practical FDM pin/hole fits: recommends hole and pin diameters for sliding, close, press and snap joints.</p>
+                <label class="field">
+                  <span>Nominal diameter (mm)</span>
+                  <input type="number" id="fits-nominal" min="0.1" step="0.1" value="10" />
+                </label>
+                <label class="field">
+                  <span>Fit class</span>
+                  <select id="fits-class"></select>
+                </label>
+                <div class="transform-grid">
+                  <label class="field"><span>Hole adjust (mm)</span><input type="number" id="fits-hole-adjust" step="0.05" value="0" /></label>
+                  <label class="field"><span>Pin adjust (mm)</span><input type="number" id="fits-pin-adjust" step="0.05" value="0" /></label>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-fits-compute" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-ruler" /></svg>Compute fit
+                  </button>
+                </div>
+                <pre id="fits-result" class="report-pre hidden"></pre>
+                <div id="fits-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+          </div>
+
+          <div class="subtab-group hidden" data-group="print">
+            <!-- Print bed (feature: print-bed visualization) -->
+            <details class="panel" id="panel-print-bed">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-grid" /></svg>
+                <h2>Print bed</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">A real-world printer bed under the scene for fit checks. The bed is never selected, clipped, or exported.</p>
+                <label class="field field-check">
+                  <input type="checkbox" id="bed-enabled" />
+                  <span>Show print bed</span>
+                </label>
+                <label class="field">
+                  <span>Bed preset</span>
+                  <select id="bed-preset"></select>
+                </label>
+                <div id="bed-custom-fields" class="hidden">
+                  <div class="transform-grid">
+                    <label class="field"><span>Width (mm)</span><input type="number" id="bed-width" min="50" max="1000" step="5" value="200" /></label>
+                    <label class="field"><span>Depth (mm)</span><input type="number" id="bed-depth" min="50" max="1000" step="5" value="200" /></label>
+                  </div>
+                </div>
+                <label class="field">
+                  <span>Scene scale (mm per unit)</span>
+                  <input type="number" id="bed-mm-per-unit" min="0.1" max="1000" step="0.5" value="10" />
+                </label>
+                <div class="btn-row">
+                  <button id="btn-bed-drop" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-download" /></svg>Drop selected to bed
+                  </button>
+                </div>
+                <div id="bed-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Printability (feature: printability report) -->
+            <details class="panel" id="panel-printability">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-scan" /></svg>
+                <h2>Printability</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Checks an object (or the whole scene) for print readiness: bed fit, overhangs, mesh health, stability, and rough material/time estimates.</p>
+                <label class="field">
+                  <span>Scope</span>
+                  <select id="printability-scope">
+                    <option value="selected" selected>Selected object</option>
+                    <option value="all">All objects</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Overhang threshold (°)</span>
+                  <input type="number" id="printability-overhang" min="10" max="80" step="5" value="45" />
+                </label>
+                <div class="btn-row">
+                  <button id="btn-printability-run" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-scan" /></svg>Run report
+                  </button>
+                  <button id="btn-printability-export" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-download" /></svg>Export .md
+                  </button>
+                </div>
+                <pre id="printability-report" class="report-pre hidden"></pre>
+                <div id="printability-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Batch ops (feature: batch build operations) -->
+            <details class="panel" id="panel-batch-ops">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-list" /></svg>
+                <h2>Batch ops</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Run an operation on every object in the scene in one undoable step, with a progress overlay.</p>
+                <label class="field">
+                  <span>Simplify target (% of triangles)</span>
+                  <input type="range" id="batch-simplify-ratio" min="5" max="100" step="5" value="50" />
+                </label>
+                <div class="btn-row">
+                  <button id="btn-batch-drop-bed" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-download" /></svg>Drop all to bed
+                  </button>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-batch-reset-transforms" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-refresh" /></svg>Reset transforms
+                  </button>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-batch-simplify" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-densify" /></svg>Simplify all
+                  </button>
+                  <button id="btn-batch-optimize" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-activity" /></svg>Optimize all
+                  </button>
+                </div>
+                <div id="batch-ops-status" class="status" role="status" aria-live="polite"></div>
+                <pre id="batch-ops-report" class="report-pre hidden"></pre>
+              </div>
+            </details>
+
+            <!-- Auto-orient (feature: auto-orient) -->
+            <details class="panel" id="panel-auto-orient">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-compass" /></svg>
+                <h2>Auto-orient</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Finds the orientation that minimizes overhangs and maximizes bed contact, then rotates the selected object onto it.</p>
+                <label class="field">
+                  <span>Overhang threshold (°)</span>
+                  <input type="number" id="orient-overhang" min="10" max="80" step="5" value="45" />
+                </label>
+                <div class="btn-row">
+                  <button id="btn-orient-suggest" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-compass" /></svg>Suggest orientation
+                  </button>
+                  <button id="btn-orient-apply" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-refresh" /></svg>Apply suggestion
+                  </button>
+                </div>
+                <pre id="orient-report" class="report-pre hidden"></pre>
+                <div id="orient-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Raft & brim (feature: raft/brim) -->
+            <details class="panel" id="panel-raft">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-support" /></svg>
+                <h2>Raft &amp; brim</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Builds real adhesion geometry under (raft) or around (brim) the selected object's footprint, sized in millimetres.</p>
+                <label class="field">
+                  <span>Scene scale (mm per unit)</span>
+                  <input type="number" id="raft-mm-per-unit" min="0.1" max="1000" step="0.5" value="10" />
+                </label>
+                <div id="raft-fields">
+                  <div class="transform-grid">
+                    <label class="field"><span>Raft thickness (mm)</span><input type="number" id="raft-thickness" min="0.05" step="0.05" value="0.3" /></label>
+                    <label class="field"><span>Raft margin (mm)</span><input type="number" id="raft-margin" min="0" step="1" value="4" /></label>
+                  </div>
+                </div>
+                <div id="brim-fields" class="hidden">
+                  <label class="field">
+                    <span>Brim width (mm)</span>
+                    <input type="number" id="brim-width" min="0.5" step="0.5" value="8" />
+                  </label>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-build-raft" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-support" /></svg>Build raft
+                  </button>
+                  <button id="btn-build-brim" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-grid" /></svg>Build brim
+                  </button>
+                </div>
+                <div class="btn-row">
+                  <button id="btn-remove-raft" class="btn btn-danger">
+                    <svg class="ic" aria-hidden="true"><use href="#i-trash" /></svg>Remove last raft/brim
+                  </button>
+                </div>
+                <div id="raft-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Intelligent Cut (feature: intelligent cut) -->
+            <details class="panel" id="panel-intelligent-cut">
+              <summary>
+                <svg class="ic panel-ic" aria-hidden="true"><use href="#i-scissors" /></svg>
+                <h2>Intelligent Cut</h2>
+                <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </summary>
+              <div class="panel-body">
+                <p class="hint">Automatic cut planning for the selected object: minimize the support material needed to print it, or slice it so every piece fits the printer's build volume. Uses the same connectors as the Cut panel.</p>
+                <label class="field">
+                  <span>Strategy</span>
+                  <select id="icut-strategy">
+                    <option value="supports" selected>Minimize supports</option>
+                    <option value="bedfit">Fit to bed</option>
+                  </select>
+                </label>
+
+                <div id="icut-supports-fields">
+                  <label class="field">
+                    <span>Overhang threshold (&deg;)</span>
+                    <input type="number" id="icut-overhang" min="10" max="80" step="5" value="45" />
+                  </label>
+                  <label class="field">
+                    <span>Plane samples</span>
+                    <input type="number" id="icut-samples" min="3" max="25" step="1" value="9" />
+                  </label>
+                </div>
+
+                <div id="icut-bedfit-fields" class="hidden">
+                  <label class="field">
+                    <span>Cut axis</span>
+                    <select id="icut-axis">
+                      <option value="auto" selected>Auto (worst overflow)</option>
+                      <option value="x">X (width)</option>
+                      <option value="y">Y (height)</option>
+                      <option value="z">Z (depth)</option>
+                    </select>
+                  </label>
+                  <div class="transform-grid">
+                    <label class="field"><span>Bed width (mm)</span><input type="number" id="icut-bed-w" min="50" max="2000" step="5" value="220" /></label>
+                    <label class="field"><span>Bed depth (mm)</span><input type="number" id="icut-bed-d" min="50" max="2000" step="5" value="220" /></label>
+                    <label class="field"><span>Bed height (mm)</span><input type="number" id="icut-bed-h" min="50" max="2000" step="5" value="250" /></label>
+                  </div>
+                  <p class="hint">Bed size is read from the Print bed panel when it is enabled, otherwise from these fields.</p>
+                </div>
+
+                <hr class="sep" />
+                <label class="field">
+                  <span>Connector</span>
+                  <select id="icut-connector">
+                    <option value="none">None</option>
+                    <option value="dowel">Dowel pins</option>
+                    <option value="magnet">Magnet sinks</option>
+                    <option value="screw">Frame screws</option>
+                  </select>
+                </label>
+                <div id="icut-conn-fields" class="hidden">
+                  <label class="field">
+                    <span>Size (% of model)</span>
+                    <input type="range" id="icut-conn-size" min="1" max="20" step="0.5" value="6" />
+                  </label>
+                  <label class="field">
+                    <span>Clearance (% of model)</span>
+                    <input type="range" id="icut-conn-clearance" min="0" max="5" step="0.1" value="1" />
+                  </label>
+                  <label class="field">
+                    <span>Chamfer (% of model)</span>
+                    <input type="range" id="icut-conn-chamfer" min="0" max="5" step="0.1" value="1.5" />
+                  </label>
+                  <label class="field">
+                    <span>Connector count</span>
+                    <input type="number" id="icut-conn-count" min="1" max="24" step="1" value="4" />
+                  </label>
+                </div>
+
+                <div class="btn-row">
+                  <button id="btn-icut-preview" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-scan" /></svg>Preview plan
+                  </button>
+                  <button id="btn-icut-run" class="btn btn-primary">
+                    <svg class="ic" aria-hidden="true"><use href="#i-scissors" /></svg>Apply cut
+                  </button>
+                </div>
+                <pre id="icut-report" class="report-pre hidden"></pre>
+                <div id="icut-status" class="status" role="status" aria-live="polite"></div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Objects -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-box" /></svg>
+              <h2>Objects</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field field-search">
+                <svg class="ic" aria-hidden="true"><use href="#i-search" /></svg>
+                <input type="text" id="object-search" placeholder="Search objects…" />
+              </label>
+              <div id="object-list" class="object-list"></div>
+              <div class="btn-row">
+                <button id="btn-clone" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-copy" /></svg>Clone
+                </button>
+                <button id="btn-delete" class="btn btn-danger">
+                  <svg class="ic" aria-hidden="true"><use href="#i-trash" /></svg>Delete
+                </button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-move-up" class="btn" title="Move object up in the scene tree">
+                  <svg class="ic" aria-hidden="true"><use href="#i-arrow-up" /></svg>Up
+                </button>
+                <button id="btn-move-down" class="btn" title="Move object down in the scene tree">
+                  <svg class="ic" aria-hidden="true"><use href="#i-arrow-down" /></svg>Down
+                </button>
+              </div>
+              <label class="field">
+                <span>Rename</span>
+                <input type="text" id="rename-input" placeholder="Object name" />
+              </label>
+            </div>
+          </details>
+
+          <!-- Add shape -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-plus" /></svg>
+              <h2>Add shape</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Primitive</span>
+                <select id="primitive-type"></select>
+              </label>
+              <label class="field">
+                <span>Quality</span>
+                <input type="range" id="primitive-quality" min="8" max="96" step="4" value="32" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-add-primitive" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>Add shape
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <!-- Transform -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-move" /></svg>
+              <h2>Transform</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <div class="btn-row" id="gizmo-modes" role="group" aria-label="Gizmo mode">
+                <button class="btn gizmo active" data-mode="translate" aria-pressed="true" title="Move gizmo">
+                  <svg class="ic" aria-hidden="true"><use href="#i-move" /></svg>Move
+                </button>
+                <button class="btn gizmo" data-mode="rotate" aria-pressed="false" title="Rotate gizmo">
+                  <svg class="ic" aria-hidden="true"><use href="#i-refresh" /></svg>Rotate
+                </button>
+                <button class="btn gizmo" data-mode="scale" aria-pressed="false" title="Scale gizmo">
+                  <svg class="ic" aria-hidden="true"><use href="#i-maximize" /></svg>Scale
+                </button>
+                <button class="btn gizmo" data-mode="off" aria-pressed="false" title="Hide gizmo">
+                  <svg class="ic" aria-hidden="true"><use href="#i-ban" /></svg>Off
+                </button>
+              </div>
+              <div class="transform-grid">
+                <label class="field"><span>Pos X</span><input type="number" id="tf-pos-x" step="0.05" value="0" /></label>
+                <label class="field"><span>Pos Y</span><input type="number" id="tf-pos-y" step="0.05" value="0" /></label>
+                <label class="field"><span>Pos Z</span><input type="number" id="tf-pos-z" step="0.05" value="0" /></label>
+                <label class="field"><span>Rot X°</span><input type="number" id="tf-rot-x" step="5" value="0" /></label>
+                <label class="field"><span>Rot Y°</span><input type="number" id="tf-rot-y" step="5" value="0" /></label>
+                <label class="field"><span>Rot Z°</span><input type="number" id="tf-rot-z" step="5" value="0" /></label>
+                <label class="field"><span>Scale</span><input type="number" id="tf-scale" step="0.05" value="1" min="0.01" /></label>
+              </div>
+              <label class="field field-check">
+                <input type="checkbox" id="snap-enabled" />
+                <span>Snap to grid</span>
+              </label>
+              <label class="field" id="snap-size-field">
+                <span>Grid step</span>
+                <input type="number" id="snap-size" min="0.01" step="0.05" value="0.25" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-apply-transform" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-check" /></svg>Apply numbers
+                </button>
+                <button id="btn-reset-transform" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-undo" /></svg>Reset
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <!-- Boolean -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-combine" /></svg>
+              <h2>Boolean</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Selected object is combined with the chosen object.</p>
+              <label class="field">
+                <span>With object</span>
+                <select id="boolean-with"></select>
+              </label>
+              <div class="btn-row">
+                <button id="btn-bool-union" class="btn">Join</button>
+                <button id="btn-bool-subtract" class="btn">Subtract</button>
+                <button id="btn-bool-intersect" class="btn">Intersect</button>
+              </div>
+            </div>
+          </details>
+
+          <!-- Split -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-scissors" /></svg>
+              <h2>Split</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Plane</span>
+                <select id="split-plane">
+                  <option value="xz">Horizontal (XZ)</option>
+                  <option value="xy">Frontal (XY)</option>
+                  <option value="yz">Side (YZ)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Offset</span>
+                <input type="range" id="split-offset" min="-1" max="1" step="0.01" value="0" />
+              </label>
+              <label class="field">
+                <span>Keep</span>
+                <select id="split-side">
+                  <option value="both">Both parts</option>
+                  <option value="top">Upper part</option>
+                  <option value="bottom">Lower part</option>
+                </select>
+              </label>
+              <div class="btn-row">
+                <button id="btn-split" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-scissors" /></svg>Split object
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <!-- Cut (advanced cut taxonomy + connectors) -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-grid" /></svg>
+              <h2>Cut</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Advanced cuts on the selected object: planar, grid, radial, regional, conic, wormhole, flexi and puzzle — with cut connectors.</p>
+              <label class="field">
+                <span>Cut type</span>
+                <select id="cut-type">
+                  <option value="planar">Planar</option>
+                  <option value="grid">Grid (slices)</option>
+                  <option value="radial">Radial (sectors)</option>
+                  <option value="regional">Regional (box)</option>
+                  <option value="conic">Conic</option>
+                  <option value="wormhole">Wormhole (drill)</option>
+                  <option value="flexi">Flexi (wavy)</option>
+                  <option value="puzzle">Puzzle (jigsaw)</option>
+                </select>
+              </label>
+
+              <div id="cut-params-common">
+                <label class="field">
+                  <span>Axis</span>
+                  <select id="cut-axis">
+                    <option value="y">Y (up)</option>
+                    <option value="x">X</option>
+                    <option value="z">Z</option>
+                  </select>
+                </label>
+              </div>
+
+              <div id="cut-params-planar" class="hidden">
+                <label class="field">
+                  <span>Tilt angle</span>
+                  <input type="number" id="cut-angle" step="1" value="0" />
+                </label>
+                <label class="field">
+                  <span>Plane offset</span>
+                  <input type="range" id="cut-offset" min="-1" max="1" step="0.01" value="0" />
+                </label>
+              </div>
+
+              <div id="cut-params-grid" class="hidden">
+                <label class="field">
+                  <span>Slice count</span>
+                  <input type="number" id="cut-count" min="2" max="12" step="1" value="3" />
+                </label>
+                <label class="field field-check">
+                  <input type="checkbox" id="cut-stagger" />
+                  <span>Stagger slices</span>
+                </label>
+              </div>
+
+              <div id="cut-params-radial" class="hidden">
+                <label class="field">
+                  <span>Sector count</span>
+                  <input type="number" id="cut-sectors" min="2" max="12" step="1" value="4" />
+                </label>
+              </div>
+
+              <div id="cut-params-regional" class="hidden">
+                <label class="field">
+                  <span>Box size X</span>
+                  <input type="range" id="cut-box-x" min="0.05" max="1" step="0.05" value="0.5" />
+                </label>
+                <label class="field">
+                  <span>Box size Y</span>
+                  <input type="range" id="cut-box-y" min="0.05" max="1" step="0.05" value="0.5" />
+                </label>
+                <label class="field">
+                  <span>Box size Z</span>
+                  <input type="range" id="cut-box-z" min="0.05" max="1" step="0.05" value="0.5" />
+                </label>
+                <label class="field">
+                  <span>Offset X</span>
+                  <input type="range" id="cut-off-x" min="-1" max="1" step="0.05" value="0" />
+                </label>
+                <label class="field">
+                  <span>Offset Y</span>
+                  <input type="range" id="cut-off-y" min="-1" max="1" step="0.05" value="0" />
+                </label>
+                <label class="field">
+                  <span>Offset Z</span>
+                  <input type="range" id="cut-off-z" min="-1" max="1" step="0.05" value="0" />
+                </label>
+              </div>
+
+              <div id="cut-params-conic" class="hidden">
+                <label class="field">
+                  <span>Cone radius</span>
+                  <input type="range" id="cut-cone-radius" min="0.05" max="1" step="0.05" value="0.5" />
+                </label>
+                <label class="field">
+                  <span>Cone height</span>
+                  <input type="range" id="cut-cone-height" min="0.1" max="3" step="0.1" value="1" />
+                </label>
+              </div>
+
+              <div id="cut-params-wormhole" class="hidden">
+                <label class="field">
+                  <span>Hole radius</span>
+                  <input type="range" id="cut-hole-radius" min="0.02" max="0.5" step="0.01" value="0.15" />
+                </label>
+                <label class="field">
+                  <span>Offset X</span>
+                  <input type="range" id="cut-hole-off-x" min="-1" max="1" step="0.05" value="0" />
+                </label>
+                <label class="field">
+                  <span>Offset Y</span>
+                  <input type="range" id="cut-hole-off-y" min="-1" max="1" step="0.05" value="0" />
+                </label>
+              </div>
+
+              <div id="cut-params-flexi" class="hidden">
+                <label class="field">
+                  <span>Wave amplitude</span>
+                  <input type="range" id="cut-wave-amp" min="0.01" max="0.4" step="0.01" value="0.12" />
+                </label>
+                <label class="field">
+                  <span>Wave count</span>
+                  <input type="range" id="cut-wave-count" min="1" max="12" step="1" value="4" />
+                </label>
+              </div>
+
+              <hr class="sep" />
+              <label class="field">
+                <span>Connector</span>
+                <select id="cut-connector">
+                  <option value="none">None</option>
+                  <option value="dowel">Dowel pins</option>
+                  <option value="magnet">Magnet sinks</option>
+                  <option value="screw">Frame screws</option>
+                </select>
+              </label>
+              <div id="cut-conn-fields" class="hidden">
+                <label class="field">
+                  <span>Size (% of model)</span>
+                  <input type="range" id="cut-conn-size" min="1" max="20" step="0.5" value="6" />
+                </label>
+                <label class="field">
+                  <span>Clearance (% of model)</span>
+                  <input type="range" id="cut-conn-clearance" min="0" max="5" step="0.1" value="1" />
+                </label>
+                <label class="field">
+                  <span>Chamfer (% of model)</span>
+                  <input type="range" id="cut-conn-chamfer" min="0" max="5" step="0.1" value="1.5" />
+                </label>
+                <label class="field">
+                  <span>Connector count</span>
+                  <input type="number" id="cut-conn-count" min="1" max="24" step="1" value="4" />
+                </label>
+              </div>
+
+              <div class="btn-row">
+                <button id="btn-cut" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-scissors" /></svg>Cut object
+                </button>
+                <button id="btn-recommended-cut" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-activity" /></svg>Recommended cut
+                </button>
+                <button id="btn-cut-to-intelligent" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-lightbulb" /></svg>Intelligent cut&hellip;
+                </button>
+              </div>
+              <div id="cut-status" class="model-info">Select an object, then cut.</div>
+            </div>
+          </details>
+
+          <!-- Lithophane -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-lightbulb" /></svg>
+              <h2>Lithophane</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Backlit photo plate: dark pixels become thick (opaque), bright pixels thin. Print in white filament.</p>
+              <div class="btn-row">
+                <button id="btn-litho-image" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-image" /></svg>Load image…
+                </button>
+              </div>
+              <div id="litho-image-info" class="model-info">No image loaded</div>
+              <label class="field">
+                <span>Width (mm)</span>
+                <input type="number" id="litho-width" min="10" max="300" step="1" value="60" />
+              </label>
+              <label class="field">
+                <span>Min thickness (mm)</span>
+                <input type="number" id="litho-min-t" min="0.1" max="5" step="0.05" value="0.4" />
+              </label>
+              <label class="field">
+                <span>Max thickness (mm)</span>
+                <input type="number" id="litho-max-t" min="0.2" max="10" step="0.05" value="2.5" />
+              </label>
+              <label class="field">
+                <span>Curvature X (mm)</span>
+                <input type="range" id="litho-curv-x" min="-3" max="3" step="0.1" value="0" />
+              </label>
+              <label class="field">
+                <span>Curvature Y (mm)</span>
+                <input type="range" id="litho-curv-y" min="-3" max="3" step="0.1" value="0" />
+              </label>
+              <label class="field">
+                <span>Border (mm)</span>
+                <input type="number" id="litho-border" min="0" max="20" step="0.5" value="0" />
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="litho-invert" />
+                <span>Invert image</span>
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="litho-keychain" />
+                <span>Keychain hole</span>
+              </label>
+              <label class="field">
+                <span>Hole radius (mm)</span>
+                <input type="number" id="litho-keychain-r" min="0.8" max="10" step="0.1" value="2" />
+              </label>
+              <label class="field">
+                <span>Resolution</span>
+                <input type="number" id="litho-res" min="32" max="256" step="8" value="128" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-build-litho" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-lightbulb" /></svg>Build lithophane
+                </button>
+              </div>
+              <hr class="sep" />
+              <p class="hint">Or project the image as relief onto the <strong>selected model's surface</strong> — dark pixels raise the surface (same convention as the plate). Select a model first; “Invert image” above applies here too.</p>
+              <label class="field">
+                <span>Projection</span>
+                <select id="litho-surface-mode">
+                  <option value="planar-xy">Front (XY)</option>
+                  <option value="planar-xz">Top (XZ)</option>
+                  <option value="planar-yz">Side (YZ)</option>
+                  <option value="cylindrical">Cylindrical</option>
+                  <option value="spherical">Spherical</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Relief depth (% of model)</span>
+                <input type="range" id="litho-surface-depth" min="0.5" max="6" step="0.1" value="2" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-litho-surface" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-lightbulb" /></svg>Apply to selected model
+                </button>
+              </div>
+              <hr class="sep" />
+              <p class="hint"><strong>Place it by hand:</strong> drag a rectangle onto the part of the model you want, resize it from the corner handles, and the surface deforms live as a preview. Uses the Front / Top / Side projections above.</p>
+              <div class="btn-row">
+                <button id="btn-litho-place" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-move" /></svg>Place on model…
+                </button>
+              </div>
+              <div id="litho-place-controls" class="btn-row" style="display:none">
+                <button id="btn-litho-place-apply" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-check" /></svg>Apply placement
+                </button>
+                <button id="btn-litho-place-cancel" class="btn">Cancel</button>
+              </div>
+              <div id="litho-place-info" class="model-info"></div>
+            </div>
+          </details>
+
+          <!-- Extrude -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-extrude" /></svg>
+              <h2>Extrude</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field field-check">
+                <input type="checkbox" id="extrude-face-mode" />
+                <span>Click a face to extrude</span>
+              </label>
+              <label class="field">
+                <span>Distance</span>
+                <input type="number" id="extrude-distance" step="0.05" value="0.3" />
+              </label>
+              <hr class="sep" />
+              <div class="btn-row">
+                <button id="btn-extrude-image" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-image" /></svg>Extrude from image…
+                </button>
+              </div>
+              <label class="field">
+                <span>Image height</span>
+                <input type="range" id="extrude-image-height" min="0.05" max="2" step="0.05" value="0.5" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-build-relief" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-extrude" /></svg>Build relief solid
+                </button>
+              </div>
+              <div id="extrude-image-info" class="model-info">No image loaded</div>
+            </div>
+          </details>
+
+          <!-- Text -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-type" /></svg>
+              <h2>Text</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Text</span>
+                <input type="text" id="text-input" value="STLWarehouse" maxlength="40" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-add-text" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-type" /></svg>Add 3D text
+                </button>
+              </div>
+              <hr class="sep" />
+              <label class="field">
+                <span>Emboss depth</span>
+                <input type="number" id="emboss-depth" step="0.01" value="0.05" />
+              </label>
+              <label class="field">
+                <span>Direction</span>
+                <select id="emboss-axis">
+                  <option value="top">From top</option>
+                  <option value="front">From front</option>
+                  <option value="side">From side</option>
+                </select>
+              </label>
+              <div class="btn-row">
+                <button id="btn-emboss-text" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-type" /></svg>Emboss text
+                </button>
+                <button id="btn-deboss-text" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-type" /></svg>Deboss text
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <!-- Measure -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-ruler" /></svg>
+              <h2>Measure</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Mode</span>
+                <select id="measure-mode">
+                  <option value="">Off</option>
+                  <option value="distance">Distance (2 points)</option>
+                  <option value="angle">Angle (3 points)</option>
+                </select>
+              </label>
+              <div class="btn-row">
+                <button id="btn-measure-clear" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-x" /></svg>Clear marks
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <!-- Modify -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-wrench" /></svg>
+              <h2>Modify</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Smooth iterations</span>
+                <input type="range" id="smooth-iterations" min="1" max="30" step="1" value="8" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-smooth" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-waves" /></svg>Smooth
+                </button>
+                <button id="btn-repair" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-wrench" /></svg>Repair
+                </button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-inspect" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-scan" /></svg>Inspect mesh
+                </button>
+              </div>
+              <label class="field">
+                <span>Simplify target (% of triangles)</span>
+                <input type="range" id="meshopt-ratio" min="5" max="100" step="5" value="50" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-meshopt-simplify" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-densify" /></svg>Simplify
+                </button>
+                <button id="btn-meshopt-optimize" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-activity" /></svg>Optimize
+                </button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-auto-repair" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-wrench" /></svg>Auto-repair
+                </button>
+              </div>
+              <label class="field">
+                <span>Remesh resolution (voxels)</span>
+                <input type="range" id="remesh-resolution" min="16" max="128" step="8" value="48" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-voxel-remesh" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-densify" /></svg>Voxel remesh
+                </button>
+              </div>
+              <div id="modify-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Hollow -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-layers" /></svg>
+              <h2>Hollow</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Shells the selected solid to a uniform wall — saves material and, with drain holes, lets resin escape instead of trapping suction cups.</p>
+              <label class="field">
+                <span>Wall thickness (% of size)</span>
+                <input type="range" id="hollow-thickness" min="0.3" max="8" step="0.1" value="2" />
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="hollow-drains" checked />
+                <span>Drain holes in bottom wall</span>
+              </label>
+              <div id="hollow-drain-fields">
+                <label class="field">
+                  <span>Drain count</span>
+                  <input type="number" id="hollow-drain-count" min="1" max="12" step="1" value="4" />
+                </label>
+                <label class="field">
+                  <span>Drain radius (% of size)</span>
+                  <input type="range" id="hollow-drain-radius" min="0.2" max="4" step="0.1" value="1" />
+                </label>
+              </div>
+              <div class="btn-row">
+                <button id="btn-hollow" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-layers" /></svg>Hollow mesh
+                </button>
+              </div>
+              <div id="hollow-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Nesting / Layout -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-grid" /></svg>
+              <h2>Nest / Layout</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Auto-arranges every part on a print plate — parts are laid out flat, sitting on the bed with spacing, ready to slice. Undoable.</p>
+              <label class="field field-check">
+                <input type="checkbox" id="nest-autofit" checked />
+                <span>Auto-fit plate to parts</span>
+              </label>
+              <div id="nest-plate-fields">
+                <label class="field">
+                  <span>Plate width</span>
+                  <input type="number" id="nest-plate-width" min="0.1" step="0.5" value="8" />
+                </label>
+                <label class="field">
+                  <span>Plate depth</span>
+                  <input type="number" id="nest-plate-depth" min="0.1" step="0.5" value="8" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Part spacing</span>
+                <input type="number" id="nest-clearance" min="0" step="0.1" value="0.2" />
+              </label>
+              <label class="field">
+                <span>Border margin</span>
+                <input type="number" id="nest-border" min="0" step="0.1" value="0.5" />
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="nest-rotate" checked />
+                <span>Allow 90° rotation</span>
+              </label>
+              <div class="btn-row">
+                <button id="btn-nest" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-grid" /></svg>Nest parts
+                </button>
+                <button id="btn-nest-next" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-refresh" /></svg>Next layout
+                </button>
+              </div>
+              <div id="nest-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Supports -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-support" /></svg>
+              <h2>Supports</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Adds tapered support pillars under the selected model's steep overhangs, so the slicer has material to print into. Added as a separate, removable object — the model is untouched. Undoable.</p>
+              <label class="field">
+                <span>Support angle (°)</span>
+                <input type="range" id="support-angle" min="10" max="80" step="1" value="45" />
+              </label>
+              <label class="field">
+                <span>Pillar spacing (% of size)</span>
+                <input type="range" id="support-spacing" min="2" max="20" step="0.5" value="6" />
+              </label>
+              <label class="field">
+                <span>Pillar size (% of size)</span>
+                <input type="range" id="support-radius" min="0.5" max="10" step="0.25" value="2.5" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-supports" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-support" /></svg>Generate supports
+                </button>
+              </div>
+              <div id="support-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Inflate / Deflate -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-inflate" /></svg>
+              <h2>Inflate / Deflate</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Grows or shrinks the selected model's surface by a uniform offset — useful for clearance fits, press fits, shrouds and grips. Positive inflates, negative deflates. Replaces the model in one undoable step.</p>
+              <label class="field">
+                <span>Amount (% of size, + inflate / − deflate)</span>
+                <input type="range" id="inflate-amount" min="-10" max="10" step="0.25" value="2" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-inflate" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-inflate" /></svg>Inflate / Deflate
+                </button>
+              </div>
+              <div id="inflate-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Densify -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-densify" /></svg>
+              <h2>Densify</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Raises the mesh's triangle density by subdivision — the opposite of Simplify. Each level splits every triangle into 4 (1 → 4 → 16 → 64× triangles). Useful before export or to give displacement detail more vertices. Replaces the model in one undoable step.</p>
+              <label class="field">
+                <span>Subdivision levels (×4 each)</span>
+                <input type="range" id="densify-levels" min="1" max="3" step="1" value="1" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-densify" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-densify" /></svg>Densify
+                </button>
+              </div>
+              <div id="densify-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Parametric box + lid -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-box" /></svg>
+              <h2>Parametric box</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Builds a printable open-top storage box and a matching lip lid from scratch — no model needed. Both sit on the bed and are added in one undoable step. Dimensions are scene units.</p>
+              <div class="field-grid">
+                <label class="field">
+                  <span>Width (X)</span>
+                  <input type="number" id="pbox-width" min="0.2" max="50" step="0.1" value="3" />
+                </label>
+                <label class="field">
+                  <span>Depth (Z)</span>
+                  <input type="number" id="pbox-depth" min="0.2" max="50" step="0.1" value="2" />
+                </label>
+                <label class="field">
+                  <span>Height (Y)</span>
+                  <input type="number" id="pbox-height" min="0.2" max="50" step="0.1" value="1.5" />
+                </label>
+                <label class="field">
+                  <span>Wall thickness</span>
+                  <input type="number" id="pbox-wall" min="0.02" max="5" step="0.02" value="0.2" />
+                </label>
+                <label class="field">
+                  <span>Lid clearance</span>
+                  <input type="number" id="pbox-clearance" min="0" max="2" step="0.02" value="0.06" />
+                </label>
+              </div>
+              <label class="field field-check">
+                <input type="checkbox" id="pbox-lid" checked />
+                <span>Include matching lid</span>
+              </label>
+              <div class="btn-row">
+                <button id="btn-pbox" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-box" /></svg>Build box
+                </button>
+              </div>
+              <div id="pbox-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Parametric cap -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-cap" /></svg>
+              <h2>Parametric cap</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Builds a cylindrical cap from scratch — a closed top with a side wall and an open bottom (a cup/knob shape). Fits over a cylindrical neck or works as a foot or knob. Sits on the bed in one undoable step. Dimensions are scene units.</p>
+              <div class="field-grid">
+                <label class="field">
+                  <span>Diameter</span>
+                  <input type="number" id="pcap-diameter" min="0.2" max="50" step="0.1" value="1.2" />
+                </label>
+                <label class="field">
+                  <span>Height</span>
+                  <input type="number" id="pcap-height" min="0.2" max="50" step="0.1" value="0.8" />
+                </label>
+                <label class="field">
+                  <span>Wall thickness</span>
+                  <input type="number" id="pcap-wall" min="0.02" max="5" step="0.02" value="0.12" />
+                </label>
+                <label class="field">
+                  <span>Top thickness</span>
+                  <input type="number" id="pcap-top" min="0.02" max="5" step="0.02" value="0.12" />
+                </label>
+              </div>
+              <div class="btn-row">
+                <button id="btn-pcap" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-cap" /></svg>Build cap
+                </button>
+              </div>
+              <div id="pcap-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- ============ RENDER SECTION ============ -->
+        <div id="section-render" class="hidden">
+          <!-- Material -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-droplet" /></svg>
+              <h2>Material</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Mode</span>
+                <select id="material-mode">
+                  <option value="ORIGINAL">Original</option>
+                  <option value="PBR">PBR</option>
+                  <option value="PARTS">Parts</option>
+                  <option value="WIREFRAME">Wireframe</option>
+                  <option value="BLUEPRINT">Blueprint</option>
+                </select>
+              </label>
+              <label class="field" id="pbr-preset-field">
+                <span>PBR preset</span>
+                <select id="pbr-preset"></select>
+              </label>
+              <div id="custom-material" class="custom-material hidden">
+                <label class="field">
+                  <span>Low color</span>
+                  <input type="color" id="custom-low-color" value="#8395c2" />
+                </label>
+                <label class="field">
+                  <span>Medium color</span>
+                  <input type="color" id="custom-medium-color" value="#8395c2" />
+                </label>
+                <label class="field">
+                  <span>High color</span>
+                  <input type="color" id="custom-high-color" value="#8395c2" />
+                </label>
+                <label class="field">
+                  <span>Roughness</span>
+                  <input type="range" id="custom-roughness" min="0" max="1" step="0.01" value="0.21" />
+                </label>
+                <label class="field">
+                  <span>Metalness</span>
+                  <input type="range" id="custom-metalness" min="0" max="1" step="0.01" value="0.33" />
+                </label>
+              </div>
+            </div>
+          </details>
+
+          <!-- Display (features: x-ray, wireframe overlay, overhang heatmap) -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-eye" /></svg>
+              <h2>Display</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field field-check">
+                <input type="checkbox" id="display-xray" />
+                <span>X-ray (translucent, shows interior)</span>
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="display-edges" />
+                <span>Wireframe overlay</span>
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="display-heatmap" />
+                <span>Overhang heatmap (selected object)</span>
+              </label>
+              <label class="field" id="heatmap-threshold-field">
+                <span>Overhang threshold (°)</span>
+                <input type="number" id="heatmap-threshold" min="10" max="80" step="5" value="45" />
+              </label>
+              <div id="display-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Camera (feature: camera views) -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-camera" /></svg>
+              <h2>Camera</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <div class="btn-row">
+                <button class="btn btn-sm" data-view="front">Front</button>
+                <button class="btn btn-sm" data-view="back">Back</button>
+                <button class="btn btn-sm" data-view="left">Left</button>
+                <button class="btn btn-sm" data-view="right">Right</button>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-sm" data-view="top">Top</button>
+                <button class="btn btn-sm" data-view="bottom">Bottom</button>
+                <button class="btn btn-sm" data-view="iso">Iso</button>
+                <button id="btn-camera-fit" class="btn btn-sm">Fit</button>
+              </div>
+              <label class="field field-check">
+                <input type="checkbox" id="camera-ortho" />
+                <span>Orthographic projection</span>
+              </label>
+              <label class="field">
+                <span>Bookmark</span>
+                <select id="camera-bookmark-select"></select>
+              </label>
+              <div class="btn-row">
+                <button id="btn-bookmark-save" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-save" /></svg>Save view
+                </button>
+                <button id="btn-bookmark-restore" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-upload" /></svg>Restore
+                </button>
+                <button id="btn-bookmark-delete" class="btn btn-danger">
+                  <svg class="ic" aria-hidden="true"><use href="#i-trash" /></svg>Delete
+                </button>
+              </div>
+              <div id="camera-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Lighting -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-lightbulb" /></svg>
+              <h2>Lighting</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Environment</span>
+                <select id="lighting-preset"></select>
+              </label>
+              <div class="btn-row">
+                <button id="btn-custom-env" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-image" /></svg>Custom environment…
+                </button>
+              </div>
+              <label class="field field-check">
+                <input type="checkbox" id="env-use-as-bg" />
+                <span>Also use as background</span>
+              </label>
+              <label class="field">
+                <span>Env map intensity</span>
+                <input type="range" id="envmap-intensity" min="0" max="3" step="0.05" value="1" />
+              </label>
+              <label class="field">
+                <span>Orientation</span>
+                <input type="range" id="lighting-orientation" min="0" max="360" step="1" value="0" />
+              </label>
+              <label class="field">
+                <span>Tone mapping</span>
+                <select id="tone-mapping">
+                  <option value="AGX" selected>AgX (filmic)</option>
+                  <option value="NEUTRAL">Neutral (PBR)</option>
+                  <option value="ACES">ACES filmic</option>
+                  <option value="REINHARD">Reinhard</option>
+                  <option value="LINEAR">Linear</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Exposure</span>
+                <input type="range" id="exposure" min="0.1" max="3" step="0.05" value="1" />
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="ao-enabled" />
+                <span>Ambient occlusion (GTAO)</span>
+              </label>
+              <label class="field">
+                <span>AO radius</span>
+                <input type="range" id="ao-radius" min="0.01" max="1" step="0.01" value="0.25" />
+              </label>
+              <label class="field">
+                <span>AO strength</span>
+                <input type="range" id="ao-strength" min="0" max="1" step="0.05" value="1" />
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="ground-shadow" />
+                <span>Ground shadow</span>
+              </label>
+              <div id="lighting-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Background -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-image" /></svg>
+              <h2>Background</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Type</span>
+                <select id="background-type">
+                  <option value="FLAT">Flat</option>
+                  <option value="GRADIENT">Gradient</option>
+                  <option value="IMAGE">Image</option>
+                </select>
+              </label>
+              <div id="bg-flat" class="bg-options">
+                <label class="field">
+                  <span>Color</span>
+                  <input type="color" id="bg-flat-color" value="#1a1a1a" />
+                </label>
+              </div>
+              <div id="bg-gradient" class="bg-options hidden">
+                <label class="field">
+                  <span>Center color</span>
+                  <input type="color" id="bg-center-color" value="#3a3a3a" />
+                </label>
+                <label class="field">
+                  <span>Border color</span>
+                  <input type="color" id="bg-border-color" value="#101010" />
+                </label>
+              </div>
+              <div id="bg-image" class="bg-options hidden">
+                <div class="btn-row">
+                  <button id="btn-bg-image" class="btn">
+                    <svg class="ic" aria-hidden="true"><use href="#i-image" /></svg>Load image…
+                  </button>
+                </div>
+                <label class="field">
+                  <span>Fit</span>
+                  <select id="bg-fit">
+                    <option value="COVER" selected>Cover (crop)</option>
+                    <option value="CONTAIN">Contain (letterbox)</option>
+                    <option value="STRETCH">Stretch</option>
+                  </select>
+                </label>
+                <div id="bg-image-info" class="model-info">No image loaded</div>
+              </div>
+            </div>
+          </details>
+
+          <!-- Export -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-camera" /></svg>
+              <h2>Export</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <div class="btn-row">
+                <button id="btn-export-3mf" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-box" /></svg>Export 3MF
+                </button>
+                <button id="btn-export-selected-stl" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-download" /></svg>Selected → STL
+                </button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-export-obj" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-download" /></svg>OBJ
+                </button>
+                <button id="btn-export-ply" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-download" /></svg>PLY
+                </button>
+                <button id="btn-export-glb" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-download" /></svg>GLB
+                </button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-screenshot" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-camera" /></svg>Screenshot
+                </button>
+                <button id="btn-video360" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-video" /></svg>Create 360
+                </button>
+              </div>
+              <label class="field">
+                <span>Screenshot resolution</span>
+                <select id="screenshot-scale">
+                  <option value="1">1x</option>
+                  <option value="2" selected>2x</option>
+                  <option value="4">4x</option>
+                </select>
+              </label>
+              <details class="advanced">
+                <summary>360 settings</summary>
+                <label class="field">
+                  <span>Duration (s)</span>
+                  <input type="number" id="v360-duration" min="1" max="60" step="1" value="10" />
+                </label>
+                <label class="field">
+                  <span>FPS</span>
+                  <select id="v360-fps">
+                    <option value="24">24</option>
+                    <option value="30" selected>30</option>
+                    <option value="60">60</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Resolution</span>
+                  <select id="v360-size">
+                    <option value="original">Original</option>
+                    <option value="720p">720p</option>
+                    <option value="1080p">1080p</option>
+                  </select>
+                </label>
+              </details>
+              <div id="export-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Presets -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-save" /></svg>
+              <h2>View presets</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <div class="btn-row">
+                <button id="btn-save-preset" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-save" /></svg>Save
+                </button>
+                <button id="btn-load-preset" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-upload" /></svg>Load
+                </button>
+                <button id="btn-delete-preset" class="btn btn-danger">
+                  <svg class="ic" aria-hidden="true"><use href="#i-trash" /></svg>Delete
+                </button>
+              </div>
+              <label class="field">
+                <span>Preset</span>
+                <select id="preset-select"></select>
+              </label>
+              <div id="preset-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Batch -->
+          <details class="panel">
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-list" /></svg>
+              <h2>Batch folder</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Load a folder of models and run an export preset on each one.</p>
+              <div class="btn-row">
+                <button id="btn-batch-folder" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-folder" /></svg>Choose folder
+                </button>
+                <button id="btn-batch-run" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-play" /></svg>Run batch
+                </button>
+              </div>
+              <label class="field">
+                <span>Actions</span>
+                <select id="batch-actions" multiple size="2">
+                  <option value="video360" selected>Create 360 video</option>
+                  <option value="screenshot" selected>Create image</option>
+                </select>
+              </label>
+              <div id="batch-folder-info" class="model-info"></div>
+              <div id="batch-progress" class="batch-progress hidden">
+                <div class="progress-bar"><div id="batch-progress-fill" class="progress-fill"></div></div>
+                <div id="batch-progress-text" class="progress-text"></div>
+              </div>
+              <div id="batch-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- ============ TEXTURE SECTION ============ -->
+        <div id="section-texture" class="hidden">
+          <!-- Intelligent Paint (feature: intelligent paint) -->
+          <details class="panel" id="panel-intelligent-paint" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-droplet" /></svg>
+              <h2>Intelligent Paint</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <p class="hint">Pick a color, then click the model. The fill understands the shape: it grows across smooth surfaces and flat panels, bridges thin seams, and can snap to a whole part &mdash; like slicer autopaint.</p>
+              <label class="field field-check">
+                <input type="checkbox" id="paint-enabled" />
+                <span><strong>Paint mode</strong> &mdash; viewport clicks paint instead of select</span>
+              </label>
+              <div class="transform-grid">
+                <label class="field">
+                  <span>Paint color</span>
+                  <input type="color" id="paint-color" value="#4f8dff" />
+                </label>
+                <label class="field">
+                  <span>Tool</span>
+                  <select id="paint-mode">
+                    <option value="smart" selected>Smart fill (autopaint)</option>
+                    <option value="smooth">Smooth fill</option>
+                    <option value="part">Fill part</option>
+                    <option value="brush">Brush</option>
+                    <option value="eraser">Eraser</option>
+                  </select>
+                </label>
+              </div>
+              <div id="paint-brush-fields" class="hidden">
+                <label class="field">
+                  <span>Brush radius (% of model)</span>
+                  <input type="range" id="paint-radius" min="1" max="30" step="1" value="8" />
+                </label>
+              </div>
+              <div id="paint-smart-fields">
+                <label class="field">
+                  <span>Surface angle (&deg;)</span>
+                  <input type="number" id="paint-angle" min="5" max="80" step="1" value="30" />
+                </label>
+                <label class="field field-check">
+                  <input type="checkbox" id="paint-snap" checked />
+                  <span>Snap to whole part when mostly covered</span>
+                </label>
+              </div>
+              <div class="btn-row">
+                <button id="btn-paint-clear" class="btn btn-danger">
+                  <svg class="ic" aria-hidden="true"><use href="#i-trash" /></svg>Clear paint on object
+                </button>
+              </div>
+              <p class="hint">Colors are stored per face as vertex colors and survive STL/OBJ export. Every stroke is undoable (Ctrl+Z).</p>
+              <div id="paint-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Source -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-grid" /></svg>
+              <h2>Texture source</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Built-in pattern</span>
+                <select id="texture-pattern"></select>
+              </label>
+              <div class="btn-row">
+                <button id="btn-texture-image" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-image" /></svg>Load image…
+                </button>
+              </div>
+              <label class="field">
+                <span>…or text</span>
+                <input type="text" id="texture-text" placeholder="Embossed text" maxlength="30" />
+              </label>
+              <div class="btn-row">
+                <button id="btn-texture-use-text" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-type" /></svg>Use text
+                </button>
+              </div>
+              <canvas id="texture-preview" class="texture-preview" width="128" height="128"></canvas>
+              <div id="texture-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+
+          <!-- Projection -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-box" /></svg>
+              <h2>Projection</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Mode</span>
+                <select id="texture-projection"></select>
+              </label>
+              <label class="field">
+                <span>Scale (repeat)</span>
+                <input type="range" id="texture-scale" min="0.25" max="8" step="0.25" value="1" />
+              </label>
+              <label class="field">
+                <span>Offset U</span>
+                <input type="range" id="texture-offset-u" min="-2" max="2" step="0.05" value="0" />
+              </label>
+              <label class="field">
+                <span>Offset V</span>
+                <input type="range" id="texture-offset-v" min="-2" max="2" step="0.05" value="0" />
+              </label>
+            </div>
+          </details>
+
+          <!-- Displacement -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-activity" /></svg>
+              <h2>Displacement</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Amplitude</span>
+                <input type="range" id="texture-amplitude" min="0" max="0.5" step="0.005" value="0.08" />
+              </label>
+              <label class="field field-check">
+                <input type="checkbox" id="texture-symmetric" />
+                <span>Symmetric (± half amplitude)</span>
+              </label>
+            </div>
+          </details>
+
+          <!-- Density -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-sliders" /></svg>
+              <h2>Density</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <label class="field">
+                <span>Subdivide to edge ≤</span>
+                <input type="range" id="texture-target-edge" min="0.005" max="0.1" step="0.005" value="0.02" />
+              </label>
+              <label class="field">
+                <span>Decimate to % (0 = keep)</span>
+                <input type="range" id="texture-decimate" min="0" max="90" step="5" value="0" />
+              </label>
+              <div id="density-info" class="model-info"></div>
+            </div>
+          </details>
+
+          <!-- Actions -->
+          <details class="panel" open>
+            <summary>
+              <svg class="ic panel-ic" aria-hidden="true"><use href="#i-eye" /></svg>
+              <h2>Apply</h2>
+              <svg class="ic chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="panel-body">
+              <div class="btn-row">
+                <button id="btn-texture-preview" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-eye" /></svg>Preview
+                </button>
+                <button id="btn-texture-cancel" class="btn">
+                  <svg class="ic" aria-hidden="true"><use href="#i-x" /></svg>Cancel preview
+                </button>
+              </div>
+              <div class="btn-row">
+                <button id="btn-texture-export" class="btn btn-primary">
+                  <svg class="ic" aria-hidden="true"><use href="#i-download" /></svg>Export STL…
+                </button>
+              </div>
+              <p class="hint">Preview is undoable. Export writes the displaced mesh as binary STL.</p>
+              <div id="texture-apply-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+        </div>
+      </aside>
+
+      <!-- ======================= Viewport + status ======================= -->
+      <div id="viewport-wrap">
+        <main id="viewport">
+          <div id="canvas-container"></div>
+          <div id="drop-overlay" class="drop-overlay hidden">Drop a model file</div>
+          <!-- Object context menu (feature: context menu) -->
+          <div id="context-menu" class="context-menu hidden" role="menu" aria-label="Object menu"></div>
+          <!-- Global busy/progress overlay (feature: progress + cancel) -->
+          <div id="progress-overlay" class="progress-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="progress-title">
+            <div class="progress-card">
+              <div class="progress-head">
+                <h2 id="progress-title">Working…</h2>
+                <button id="btn-progress-cancel" class="icon-btn hidden" aria-label="Cancel">
+                  <svg class="ic" aria-hidden="true"><use href="#i-x" /></svg>
+                </button>
+              </div>
+              <div id="progress-text" class="progress-text"></div>
+              <div class="progress-bar big"><div id="progress-fill" class="progress-fill"></div></div>
+              <div id="progress-percent" class="progress-percent"></div>
+            </div>
+          </div>
+        </main>
+        <footer id="statusbar">
+          <div id="model-info" class="model-info" role="status" aria-live="polite">No model loaded</div>
+          <div id="gpu-info" class="model-info gpu-info" role="status" title="WebGL renderer"></div>
+          <div id="history-status" class="status history-status" role="status" aria-live="polite"></div>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= Master help modal ======================= -->
+  <div id="help-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-card">
+      <header class="modal-head">
+        <h2 id="help-modal-title">
+          <svg class="ic" aria-hidden="true"><use href="#i-help" /></svg>
+          Help
+        </h2>
+        <button id="btn-help-close" class="icon-btn" aria-label="Close help">
+          <svg class="ic" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </header>
+      <div id="help-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ======================= Command palette (feature: command palette) ======================= -->
+  <div id="palette-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="palette-title">
+    <div class="modal-card palette-card">
+      <header class="modal-head">
+        <h2 id="palette-title">
+          <svg class="ic" aria-hidden="true"><use href="#i-command" /></svg>
+          Command palette
+        </h2>
+        <button id="btn-palette-close" class="icon-btn" aria-label="Close palette">
+          <svg class="ic" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </header>
+      <div class="palette-body">
+        <input type="text" id="palette-input" class="palette-input" placeholder="Type a command… (arrows + Enter)" autocomplete="off" />
+        <div id="palette-list" class="palette-list" role="listbox" aria-label="Commands"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= History timeline (feature: history timeline) ======================= -->
+  <div id="timeline-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="timeline-title">
+    <div class="modal-card">
+      <header class="modal-head">
+        <h2 id="timeline-title">
+          <svg class="ic" aria-hidden="true"><use href="#i-clock" /></svg>
+          History timeline
+        </h2>
+        <button id="btn-timeline-close" class="icon-btn" aria-label="Close timeline">
+          <svg class="ic" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <p class="hint">Every edit is one undoable step. Click a row to rewind the scene to the state right after that step.</p>
+        <div id="timeline-list" class="timeline-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+
+</html>

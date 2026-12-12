@@ -1,0 +1,174 @@
+use std::fs;
+use std::path::PathBuf;
+
+use base64::Engine;
+use serde::Serialize;
+use tauri_plugin_dialog::DialogExt;
+
+/// A model file discovered inside a folder.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelEntry {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub ext: String,
+}
+
+const MODEL_EXTENSIONS: &[&str] = &["stl", "obj", "glb", "3mf"];
+
+fn is_model_file(path: &PathBuf) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| MODEL_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+/// List all model files (.stl/.obj/.glb/.3mf) directly inside `folder`.
+#[tauri::command]
+pub fn list_models_in_folder(folder: String) -> Result<Vec<ModelEntry>, String> {
+    let dir = PathBuf::from(&folder);
+    if !dir.is_dir() {
+        return Err(format!("Not a directory: {}", folder));
+    }
+    let mut entries = Vec::new();
+    let rd = fs::read_dir(&dir).map_err(|e| format!("Failed to read folder: {}", e))?;
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if path.is_file() && is_model_file(&path) {
+            let name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string();
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            entries.push(ModelEntry {
+                name,
+                path: path.to_string_lossy().into_owned(),
+                size,
+                ext,
+            });
+        }
+    }
+    entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(entries)
+}
+
+/// Read a model file and return its contents as a base64 string.
+#[tauri::command]
+pub fn read_model_file(path: String) -> Result<String, String> {
+    let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err(format!("Not a file: {}", path));
+    }
+    let bytes = fs::read(&p).map_err(|e| format!("Failed to read file: {}", e))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+}
+
+/// Show a native save dialog and write the decoded bytes.
+/// Returns the chosen path, or None if the user cancelled.
+#[tauri::command]
+pub async fn save_output_file(
+    app: tauri::AppHandle,
+    default_name: String,
+    data_base64: String,
+) -> Result<Option<String>, String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&data_base64)
+        .map_err(|e| format!("Invalid base64: {}", e))?;
+
+    // Determine extension from default_name for the dialog filter.
+    let ext = PathBuf::from(&default_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("bin")
+        .to_string();
+
+    let path = app
+        .dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter(&ext.to_uppercase(), &[ext.as_str()])
+        .blocking_save_file();
+
+    let file_path = match path {
+        Some(tauri_plugin_dialog::FilePath::Path(p)) => p,
+        Some(_) => return Ok(None),
+        None => return Ok(None),
+    };
+
+    fs::write(&file_path, &bytes).map_err(|e| format!("Failed to write file: {}", e))?;
+    Ok(Some(file_path.to_string_lossy().into_owned()))
+}
+
+/// Write bytes directly to `<folder>/<file_name>` without a dialog (batch mode).
+/// Returns the written path.
+#[tauri::command]
+pub fn save_batch_output(
+    folder: String,
+    file_name: String,
+    data_base64: String,
+) -> Result<String, String> {
+    // Sanitize: keep only the base file name, no path traversal.
+    let binding = PathBuf::from(&file_name);
+    let safe_name = binding
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| format!("Invalid file name: {}", file_name))?
+        .to_string();
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&data_base64)
+        .map_err(|e| format!("Invalid base64: {}", e))?;
+
+    let out_path = PathBuf::from(&folder).join(safe_name);
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {}", e))?;
+    }
+    fs::write(&out_path, &bytes).map_err(|e| format!("Failed to write file: {}", e))?;
+    Ok(out_path.to_string_lossy().into_owned())
+}
+
+/// Show a native folder picker. Returns the chosen path or None.
+#[tauri::command]
+pub async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let path = app.dialog().file().blocking_pick_folder();
+    Ok(match path {
+        Some(tauri_plugin_dialog::FilePath::Path(p)) => Some(p.to_string_lossy().into_owned()),
+        _ => None,
+    })
+}
+
+/// Show a native file picker filtered to model files. Returns the chosen path or None.
+#[tauri::command]
+pub async fn pick_model_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let path = app
+        .dialog()
+        .file()
+        .add_filter("3D Models", &["stl", "obj", "glb", "3mf"])
+        .blocking_pick_file();
+    Ok(match path {
+        Some(tauri_plugin_dialog::FilePath::Path(p)) => Some(p.to_string_lossy().into_owned()),
+        _ => None,
+    })
+}
+
+/// Show a native file picker filtered to image files (backgrounds / custom
+/// environments). Returns the chosen path or None.
+#[tauri::command]
+pub async fn pick_image_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let path = app
+        .dialog()
+        .file()
+        .add_filter("Images & HDR environments", &["jpg", "jpeg", "png", "webp", "hdr"])
+        .blocking_pick_file();
+    Ok(match path {
+        Some(tauri_plugin_dialog::FilePath::Path(p)) => Some(p.to_string_lossy().into_owned()),
+        _ => None,
+    })
+}

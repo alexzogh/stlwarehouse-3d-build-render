@@ -1,0 +1,103 @@
+// Binary STL export.
+// Writes a standard 84-byte-header binary STL from a mesh, optionally
+// applying a world matrix.
+
+// Build a binary STL Uint8Array from a geometry + matrix.
+export function geometryToBinarySTL(geometry, matrix = null) {
+  const pos = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  if (!pos) throw new Error('geometry has no position');
+
+  const triCount = index ? index.count / 3 : pos.count / 3;
+  const buffer = new ArrayBuffer(84 + triCount * 50);
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+
+  // 80-byte header.
+  const header = 'STLWarehouse 3d build and render binary STL';
+  for (let i = 0; i < 79 && i < header.length; i++) {
+    bytes[i] = header.charCodeAt(i);
+  }
+  view.setUint32(80, triCount, true);
+
+  let offset = 84;
+
+  const ax = matrix ? matrix.elements[0] : 1, ay = matrix ? matrix.elements[1] : 0, az = matrix ? matrix.elements[2] : 0;
+  const bx = matrix ? matrix.elements[4] : 0, by = matrix ? matrix.elements[5] : 1, bz = matrix ? matrix.elements[6] : 0;
+  const cx = matrix ? matrix.elements[8] : 0, cy = matrix ? matrix.elements[9] : 0, cz = matrix ? matrix.elements[10] : 0;
+  const tx = matrix ? matrix.elements[12] : 0, ty = matrix ? matrix.elements[13] : 0, tz = matrix ? matrix.elements[14] : 0;
+
+  const transform = (x, y, z, out) => {
+    out[0] = ax * x + bx * y + cx * z + tx;
+    out[1] = ay * x + by * y + cy * z + ty;
+    out[2] = az * x + bz * y + cz * z + tz;
+  };
+
+  const p0 = [0, 0, 0], p1 = [0, 0, 0], p2 = [0, 0, 0];
+  for (let t = 0; t < triCount; t++) {
+    const ia = index ? index.getX(t * 3) : t * 3;
+    const ib = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+    const ic = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+
+    transform(pos.getX(ia), pos.getY(ia), pos.getZ(ia), p0);
+    transform(pos.getX(ib), pos.getY(ib), pos.getZ(ib), p1);
+    transform(pos.getX(ic), pos.getY(ic), pos.getZ(ic), p2);
+
+    // Face normal (recomputed from the transformed triangle for accuracy).
+    const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+    const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+    let nx = e1[1] * e2[2] - e1[2] * e2[1];
+    let ny = e1[2] * e2[0] - e1[0] * e2[2];
+    let nz = e1[0] * e2[1] - e1[1] * e2[0];
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len; ny /= len; nz /= len;
+
+    view.setFloat32(offset, nx, true); view.setFloat32(offset + 4, ny, true); view.setFloat32(offset + 8, nz, true);
+    view.setFloat32(offset + 12, p0[0], true); view.setFloat32(offset + 16, p0[1], true); view.setFloat32(offset + 20, p0[2], true);
+    view.setFloat32(offset + 24, p1[0], true); view.setFloat32(offset + 28, p1[1], true); view.setFloat32(offset + 32, p1[2], true);
+    view.setFloat32(offset + 36, p2[0], true); view.setFloat32(offset + 40, p2[1], true); view.setFloat32(offset + 44, p2[2], true);
+    view.setUint16(offset + 48, 0, true);
+    offset += 50;
+  }
+
+  return bytes;
+}
+
+// Export a whole object (all meshes merged, world transforms applied).
+export function objectToBinarySTL(object) {
+  object.updateWorldMatrix(true, true);
+  const parts = [];
+  object.traverse((o) => {
+    if (o.isMesh && o.geometry && o.geometry.getAttribute('position')) {
+      parts.push({ geometry: o.geometry, matrix: o.matrixWorld });
+    }
+  });
+  if (!parts.length) throw new Error('object has no meshes');
+
+  if (parts.length === 1) {
+    return geometryToBinarySTL(parts[0].geometry, parts[0].matrix);
+  }
+
+  // Merge multiple meshes into one STL by concatenating triangles.
+  let total = 0;
+  for (const p of parts) {
+    const g = p.geometry;
+    const index = g.getIndex();
+    total += index ? index.count / 3 : g.getAttribute('position').count / 3;
+  }
+  const buffer = new ArrayBuffer(84 + total * 50);
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const header = 'STLWarehouse 3d build and render binary STL';
+  for (let i = 0; i < 79 && i < header.length; i++) bytes[i] = header.charCodeAt(i);
+  view.setUint32(80, total, true);
+
+  let offset = 84;
+  for (const { geometry, matrix } of parts) {
+    const sub = geometryToBinarySTL(geometry, matrix);
+    // Skip the 84-byte header of the sub-STL.
+    bytes.set(sub.subarray(84), offset);
+    offset += sub.length - 84;
+  }
+  return bytes;
+}

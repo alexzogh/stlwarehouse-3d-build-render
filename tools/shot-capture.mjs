@@ -1,0 +1,108 @@
+// Capture README / social-preview screenshots of the built frontend.
+// Dev utility: run `npx vite preview --port 4174 --strictPort` first, then
+// `node tools/shot-capture.mjs`. Writes PNGs to docs/screenshots/.
+import puppeteer from 'puppeteer-core';
+import fs from 'node:fs';
+
+const CHROME = 'C:\\Users\\alex\\.cache\\puppeteer\\chrome\\win64-158.0.8127.91\\chrome-win64\\chrome.exe';
+const URL = 'http://localhost:4174';
+const OUT = new URL('../docs/screenshots', import.meta.url).pathname.replace(/^\//, '');
+
+fs.mkdirSync(OUT, { recursive: true });
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: 'new',
+  args: [
+    '--no-sandbox',
+    '--use-gl=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--user-data-dir=C:\\Users\\alex\\AppData\\Local\\Temp\\opencode\\sbr-shots-profile',
+    '--disable-gpu-sandbox',
+  ],
+});
+
+const page = await browser.newPage();
+await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
+page.on('pageerror', (err) => console.error('PAGEERROR:', err.message));
+
+await page.goto(URL, { waitUntil: 'networkidle0', timeout: 30000 });
+await page.waitForFunction('window.__psv !== undefined', { timeout: 15000 });
+await new Promise((r) => setTimeout(r, 2500));
+console.log('app booted');
+
+// Load the sample model.
+await page.evaluate(async () => {
+  const resp = await fetch('/models/suzanne.stl');
+  const buf = await resp.arrayBuffer();
+  const { viewer } = window.__psv;
+  await viewer.loadModel(buf, 'suzanne.stl');
+  viewer.applyMaterial();
+});
+await new Promise((r) => setTimeout(r, 1500));
+console.log('model loaded');
+
+const clickTab = (name) =>
+  page.evaluate((n) => {
+    document.querySelector(`#section-tabs .tab[data-section="${n}"]`).click();
+  }, name);
+
+// --- 1. Hero: Build section, iso view ---------------------------------------
+await clickTab('build');
+await page.evaluate(() => window.__psv.viewer.setViewPreset('iso'));
+await new Promise((r) => setTimeout(r, 1200));
+await page.screenshot({ path: `${OUT}/hero-build.png` });
+console.log('hero-build.png captured');
+
+// --- 2. Render: studio HDR + gold PBR ---------------------------------------
+await clickTab('render');
+await page.evaluate(async () => {
+  const { viewer, materials, lighting } = window.__psv;
+  await lighting.setPreset('STUDIO');
+  materials.setMode('PBR');
+  materials.setPreset('GOLD');
+  viewer.applyMaterial();
+  viewer.setViewPreset('iso');
+});
+await new Promise((r) => setTimeout(r, 3000));
+await page.screenshot({ path: `${OUT}/render-studio.png` });
+console.log('render-studio.png captured');
+
+// --- 3. Texture: honeycomb displacement --------------------------------------
+await clickTab('texture');
+await page.evaluate(() => {
+  const { viewer, materials, sceneManager, texture } = window.__psv;
+  materials.setMode('PBR');
+  materials.setPreset('PLASTER');
+  viewer.applyMaterial();
+  const obj = viewer.selected || viewer.getObjects()[0];
+  viewer.setSelected(obj);
+  sceneManager.mutate(() => {
+    obj.traverse((mesh) => {
+      if (!mesh.isMesh) return;
+      let geo = mesh.geometry;
+      // Subdivide twice so the pattern has vertices to land on.
+      for (let i = 0; i < 2; i++) {
+        const next = texture.subdivideGeometry(geo, 1);
+        geo.dispose();
+        geo = next;
+      }
+      mesh.geometry = geo;
+      const hm = texture.renderPattern('honeycomb');
+      texture.applyDisplacement(
+        geo,
+        [{ heightmap: hm, mode: 'triplanar', scale: 6 }],
+        { amplitude: 0.05 }
+      );
+      geo.computeVertexNormals();
+      geo.computeBoundingSphere();
+    });
+  });
+  viewer.setViewPreset('iso');
+});
+await new Promise((r) => setTimeout(r, 1500));
+await page.screenshot({ path: `${OUT}/texture-displacement.png` });
+console.log('texture-displacement.png captured');
+
+await browser.close();
+console.log('done');

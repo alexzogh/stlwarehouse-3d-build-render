@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Logs and build transcripts
+*.log
+*.txt
+
+# One-off dev diagnostics (not part of the app or test suite)
+bench-*.mjs
+probe-*.mjs
+check-gpu*.mjs
+bench-large-model.stl
+
+# Internal research artifacts
+LUBAN-FEATURE-MAP.md
+luban-mo-dump.mjs
+
+# Unreferenced local sample assets
+public/models/model.glb
+public/models/model.stl
+public/models/test-cube.3mf
+public/models/textured-cube.glb
+
+# Agent / editor config
+.opencode/
+
+# OS junk
+Thumbs.db
+desktop.ini
+.DS_Store

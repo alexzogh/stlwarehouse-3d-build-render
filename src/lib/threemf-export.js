@@ -1,0 +1,210 @@
+// 3MF export (feature: write the 3D Manufacturing Format): serialises the
+// scene to a spec-compliant .3mf package (ZIP + XML) using fflate.
+//
+// 3MF container layout (OPC package):
+//   [Content_Types].xml   — MIME types for the package parts
+//   _rels/.rels           — relationship pointing at the model part
+//   3D/3dmodel.model      — the mesh data (vertices/triangles per object)
+//
+// Conventions:
+//   - The scene is unitless; the package declares unit="millimeter" and every
+//     vertex is scaled by `mmPerUnit` (shared with the print-bed / report
+//     panels) so exported parts come out at real-world size.
+//   - Each top-level scene object becomes one <object>; its child meshes are
+//     merged with their world transforms baked in.
+//   - Per-object colour (userData.matColor or the material colour) is written
+//     as a <basematerials> entry referenced by the object (pid/pindex).
+//
+// This is the write-side counterpart of the threemf.js loader.
+import * as THREE from 'three';
+import { zipSync, strToU8 } from 'fflate';
+import { eachMesh } from './build/meshops.js';
+
+const NS = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
+const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
+
+// Escape a string for XML text/attribute content.
+function esc(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Collect (positions, indices) for one mesh with its world transform baked in,
+// scaled by `scale`. Returns { positions: number[], indices: number[] } where
+// positions is a flat [x,y,z,...] list (already scaled) and indices reference
+// it. Non-indexed geometry is expanded to consecutive triples.
+function meshArrays(mesh, scale) {
+  const g = mesh.geometry;
+  const pos = g.getAttribute('position');
+  if (!pos) return { positions: [], indices: [] };
+  const index = g.getIndex();
+  const m = new THREE.Matrix4().copy(mesh.matrixWorld);
+  const v = new THREE.Vector3();
+  const positions = new Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(m).multiplyScalar(scale);
+    positions[i * 3] = v.x;
+    positions[i * 3 + 1] = v.y;
+    positions[i * 3 + 2] = v.z;
+  }
+  let indices;
+  if (index) {
+    indices = new Array(index.count);
+    for (let i = 0; i < index.count; i++) indices[i] = index.getX(i);
+  } else {
+    indices = new Array(pos.count);
+    for (let i = 0; i < pos.count; i++) indices[i] = i;
+  }
+  return { positions, indices };
+}
+
+// Merge several meshArrays into one (offsetting indices).
+function mergeArrays(parts) {
+  const positions = [];
+  const indices = [];
+  let offset = 0;
+  for (const p of parts) {
+    for (let i = 0; i < p.positions.length; i++) positions.push(p.positions[i]);
+    for (let i = 0; i < p.indices.length; i++) indices.push(p.indices[i] + offset);
+    offset += p.positions.length / 3;
+  }
+  return { positions, indices };
+}
+
+// Resolve an object's display colour as 0xRRGGBB (or null).
+function objectColor(object) {
+  const override = object.userData?.matColor;
+  if (override != null && override !== '') {
+    if (typeof override === 'number') return override;
+    return parseInt(String(override).replace(/^#/, ''), 16);
+  }
+  let found = null;
+  eachMesh(object, (mesh) => {
+    if (found) return;
+    const mat = mesh.material;
+    const m = Array.isArray(mat) ? mat[0] : mat;
+    if (m && m.color) found = m.color.getHex();
+  });
+  return found;
+}
+
+// Format a coordinate compactly (drop trailing zeros, cap decimals).
+function fmt(n) {
+  if (!Number.isFinite(n)) return '0';
+  const r = Math.round(n * 1e4) / 1e4;
+  return String(r);
+}
+
+// Build the 3dmodel.model XML for a list of objects.
+// Returns { xml, objectCount, vertexCount, triangleCount, colors }.
+function buildModelXml(objects, mmPerUnit, withColors) {
+  const scale = mmPerUnit;
+  const resources = [];
+  const buildItems = [];
+  let objectId = 1;
+  let materialId = 1;
+  let vertexCount = 0;
+  let triangleCount = 0;
+  const colors = [];
+
+  const matLines = []; // basematerials entries
+  const objectLines = [];
+
+  for (const obj of objects) {
+    obj.updateWorldMatrix(true, true);
+    const parts = [];
+    eachMesh(obj, (mesh) => {
+      const a = meshArrays(mesh, scale);
+      if (a.positions.length) parts.push(a);
+    });
+    if (!parts.length) continue;
+    const { positions, indices } = mergeArrays(parts);
+    if (!indices.length) continue;
+
+    const color = withColors ? objectColor(obj) : null;
+    let pidAttr = '';
+    if (color != null) {
+      // ARGB display colour (3MF uses alpha-first hex).
+      const argb = 'FF' + color.toString(16).padStart(6, '0').toUpperCase();
+      matLines.push(`<base name="mat${materialId}" displaycolor="${argb}"/>`);
+      pidAttr = ` pid="${materialId}" pindex="1"`;
+      colors.push({ objectId, color: '#' + color.toString(16).padStart(6, '0') });
+      materialId++;
+    }
+
+    const vLines = [];
+    for (let i = 0; i < positions.length; i += 3) {
+      vLines.push(`<vertex x="${fmt(positions[i])}" y="${fmt(positions[i + 1])}" z="${fmt(positions[i + 2])}"/>`);
+    }
+    const tLines = [];
+    for (let i = 0; i < indices.length; i += 3) {
+      tLines.push(`<triangle v1="${indices[i]}" v2="${indices[i + 1]}" v3="${indices[i + 2]}"/>`);
+    }
+    vertexCount += positions.length / 3;
+    triangleCount += indices.length / 3;
+
+    objectLines.push(
+      `<object id="${objectId}" type="model"${pidAttr} name="${esc(obj.userData?.sceneName || obj.name || `Object ${objectId}`)}">` +
+      `<mesh><vertices>${vLines.join('')}</vertices><triangles>${tLines.join('')}</triangles></mesh>` +
+      `</object>`
+    );
+    buildItems.push(`<item objectid="${objectId}"/>`);
+    objectId++;
+  }
+
+  const hasMaterials = matLines.length > 0;
+  let resourcesXml = '';
+  if (hasMaterials) {
+    resourcesXml += `<basematerials id="1">${matLines.join('')}</basematerials>`;
+  }
+  resourcesXml += objectLines.join('');
+
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<model unit="millimeter" xml:lang="en-US" xmlns="${NS}">` +
+    `<resources>${resourcesXml}</resources>` +
+    `<build>${buildItems.join('')}</build>` +
+    `</model>`;
+
+  return { xml, objectCount: buildItems.length, vertexCount, triangleCount, colors };
+}
+
+const CONTENT_TYPES =
+  `<?xml version="1.0" encoding="UTF-8"?>` +
+  `<Types xmlns="${CT_NS}">` +
+  `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+  `<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>` +
+  `</Types>`;
+
+const RELS =
+  `<?xml version="1.0" encoding="UTF-8"?>` +
+  `<Relationships xmlns="${REL_NS}">` +
+  `<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>` +
+  `</Relationships>`;
+
+// Build a complete .3mf package (Uint8Array, ZIP) from a list of objects.
+// options: { mmPerUnit = 10, colors = true }.
+export function build3MF(objects, options = {}) {
+  const mmPerUnit = options.mmPerUnit ?? 10;
+  const withColors = options.colors !== false;
+  const { xml, objectCount, vertexCount, triangleCount, colors } = buildModelXml(objects, mmPerUnit, withColors);
+  if (!objectCount) throw new Error('No exportable meshes in the scene');
+
+  const zipped = zipSync({
+    '[Content_Types].xml': strToU8(CONTENT_TYPES),
+    '_rels/.rels': strToU8(RELS),
+    '3D/3dmodel.model': strToU8(xml),
+  }, { level: 6 });
+
+  return {
+    bytes: zipped,
+    objectCount,
+    vertexCount,
+    triangleCount,
+    colors,
+  };
+}

@@ -68,7 +68,7 @@ import { buildOverhangColoredGeometry, makeOverhangMaterial } from './lib/build/
 import { cappedSectionMesh } from './lib/build/section-cap.js';
 import { bakeWorldGeometry } from './lib/build/boolean-bake.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
-import { eachMesh, averageEdgeLength, triangleCount } from './lib/build/meshops.js';
+import { eachMesh, averageEdgeLength, triangleCount, repairMesh } from './lib/build/meshops.js';
 import { PatternList, renderPattern } from './lib/texture/patterns.js';
 import { ProjectionModes } from './lib/texture/mapping.js';
 import { canvasToHeightmap, imageDataToHeightmap } from './lib/texture/heightmap.js';
@@ -2870,10 +2870,16 @@ $('btn-texture-preview').addEventListener('click', () => {
     sceneManager.mutate(() => {
       eachMesh(obj, (mesh) => {
         let geo = mesh.geometry;
+        // 0. Weld the triangle soup into a watertight mesh with shared,
+        //    smooth vertex normals. STL/OBJ imports are unshared per-triangle
+        //    vertices; displacing those pushes neighbours apart and tears the
+        //    surface into faceted scars. Welding first makes displacement
+        //    continuous and clean.
+        repairMesh(geo);
         // 1. Subdivide so fine detail has vertices to land on.
         let edge = averageEdgeLength(geo);
         let iters = 0;
-        while (edge > targetEdge && iters < 4) {
+        while (edge > targetEdge && iters < 6) {
           const next = subdivideGeometry(geo, 1);
           geo.dispose();
           geo = next;
@@ -3900,6 +3906,6 @@ window.__psv = {
   },
   texture: {
     PatternList, ProjectionModes, renderPattern, applyDisplacement,
-    subdivideGeometry, decimateGeometry, objectToBinarySTL,
+    subdivideGeometry, decimateGeometry, objectToBinarySTL, repairMesh,
   },
 };

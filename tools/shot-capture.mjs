@@ -98,8 +98,12 @@ await page.evaluate(() => {
     obj.traverse((mesh) => {
       if (!mesh.isMesh) return;
       let geo = mesh.geometry;
-      // Subdivide twice so the pattern has vertices to land on.
-      for (let i = 0; i < 2; i++) {
+      // Weld the triangle soup first so normals are shared/smooth; otherwise
+      // displacement tears the surface (the "frankenstein scar" artifact).
+      texture.repairMesh(geo);
+      // Subdivide densely so vertex spacing is well under the pattern's line
+      // width; otherwise the sharp pattern averages into soft lumps.
+      for (let i = 0; i < 4; i++) {
         const next = texture.subdivideGeometry(geo, 1);
         geo.dispose();
         geo = next;

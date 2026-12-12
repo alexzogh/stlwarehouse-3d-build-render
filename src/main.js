@@ -1,3 +1,5 @@
+import { desktopEngine } from './lib/engine.js';
+import { editMeshes, prepareMesh, reindex } from './lib/native-mesh.js';
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { Viewer } from './lib/viewer.js';
@@ -444,6 +446,12 @@ async function loadModelFromPath(path) {
   try {
     const bytes = await readModelBytes(path);
     const name = path.split(/[\\/]/).pop();
+    if (name.toLowerCase().endsWith('.swh')) {
+      await restoreProject(bytes,'Open project');
+      sceneManager.history.clear();
+      $('model-info').textContent=name;
+      return;
+    }
     await viewer.loadModel(bytes.buffer, name);
     sceneManager.history.clear();
     for (const id of ['bed-mm-per-unit','thread-scale','raft-mm-per-unit']) $(id).value = '1';
@@ -1344,16 +1352,19 @@ async function runBatchMeshOp(kind) {
       await nextFrame(); // let the overlay paint between objects
       if (batchCancelled) break;
       let before = 0, after = 0;
-      eachMesh(object, (mesh) => {
+      const meshes = [];
+      eachMesh(object, mesh=>meshes.push(mesh));
+      for (const mesh of meshes) {
         const g = mesh.geometry;
-        if (!g || !g.getAttribute('position')) return;
+        if (!g || !g.getAttribute('position')) continue;
         before += triangleCount(g);
-        const ng = kind === 'simplify'
+        if (desktopEngine() && Array.isArray(mesh.material) && mesh.material.length>1) throw Error('Separate materials first');
+        const ng = desktopEngine() ? (await reindex(g,'simplify',{ratio,optimize:kind==='optimize'})).result : kind === 'simplify'
           ? simplifyGeometry(g, ratio)
           : optimizeGeometry(g, { ratio });
         mesh.geometry = ng;
         after += triangleCount(ng);
-      });
+      }
       done++;
       lines.push(`${name}: ${before.toLocaleString()} → ${after.toLocaleString()} triangles`);
     }
@@ -1398,13 +1409,15 @@ $('btn-batch-optimize').addEventListener('click', () => runBatchMeshOp('optimize
 // ---------------------------------------------------------------------------
 // Wire: mesh optimize (feature: meshoptimizer) — Modify panel
 // ---------------------------------------------------------------------------
-$('btn-meshopt-simplify').addEventListener('click', () => {
+$('btn-meshopt-simplify').addEventListener('click', async () => {
   const obj = viewer.selected;
   if (!obj) return setStatus($('modify-status'), 'Select an object first', true);
   try {
     const ratio = parseInt($('meshopt-ratio').value, 10) / 100;
     let before = 0, after = 0;
-    sceneManager.mutate(() => {
+    if (desktopEngine()) {
+      ({before,after}=await editMeshes(sceneManager,obj,'simplify',{ratio,optimize:false}));
+    } else sceneManager.mutate(() => {
       eachMesh(obj, (mesh) => {
         const g = mesh.geometry;
         if (!g || !g.getAttribute('position')) return;
@@ -1420,13 +1433,15 @@ $('btn-meshopt-simplify').addEventListener('click', () => {
   }
 });
 
-$('btn-meshopt-optimize').addEventListener('click', () => {
+$('btn-meshopt-optimize').addEventListener('click', async () => {
   const obj = viewer.selected;
   if (!obj) return setStatus($('modify-status'), 'Select an object first', true);
   try {
     const ratio = parseInt($('meshopt-ratio').value, 10) / 100;
     let before = 0, after = 0;
-    sceneManager.mutate(() => {
+    if (desktopEngine()) {
+      ({before,after}=await editMeshes(sceneManager,obj,'simplify',{ratio,optimize:true}));
+    } else sceneManager.mutate(() => {
       eachMesh(obj, (mesh) => {
         const g = mesh.geometry;
         if (!g || !g.getAttribute('position')) return;
@@ -2188,9 +2203,10 @@ $('btn-smooth').addEventListener('click', () => {
   }
 });
 
-$('btn-repair').addEventListener('click', () => {
+$('btn-repair').addEventListener('click', async () => {
   try {
-    const report = repairSelected(sceneManager);
+    if(!viewer.selected) throw Error('Select an object first');
+    const report = desktopEngine() ? await editMeshes(sceneManager,viewer.selected,'repair',{tolerance:1e-4}) : repairSelected(sceneManager);
     setStatus($('modify-status'),
       `Repaired: welded ${report.welded}, degenerate ${report.degenerate}, unused ${report.unused}`);
   } catch (e) {
@@ -2289,9 +2305,9 @@ $('btn-nest-next').addEventListener('click', () => {
 $('btn-supports').addEventListener('click', () => {
   if (!viewer.selected) return setStatus($('support-status'), 'Select an object first', true);
   setStatus($('support-status'), 'Generating supports…');
-  setTimeout(() => {
+  setTimeout(async () => {
     try {
-      const res = generateSupports(sceneManager, {
+      const res = await (desktopEngine() ? options=>prepareMesh(sceneManager,"supports",options) : options=>generateSupports(sceneManager,options))( {
         angleDeg: parseFloat($('support-angle').value) || 45,
         spacingPct: parseFloat($('support-spacing').value) || 6,
         radiusPct: parseFloat($('support-radius').value) || 2.5,
@@ -2340,9 +2356,9 @@ $('btn-densify').addEventListener('click', () => {
   if (!viewer.selected) return setStatus($('densify-status'), 'Select an object first', true);
   const levels = parseInt($('densify-levels').value, 10) || 1;
   setStatus($('densify-status'), `Densifying (×${Math.pow(4, levels)})…`);
-  setTimeout(() => {
+  setTimeout(async () => {
     try {
-      const res = densifySelected(sceneManager, { levels });
+      const res = await (desktopEngine() ? options=>prepareMesh(sceneManager,"subdivide",options) : options=>densifySelected(sceneManager,options))( { levels });
       setStatus($('densify-status'),
         `Densified — ${res.triangles.toLocaleString()} triangles (was ${res.trianglesBefore.toLocaleString()})`);
     } catch (e) {

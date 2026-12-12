@@ -205,7 +205,7 @@ export function installWorkflows(context, run, reveal) {
         return 'Fits after rotation without a cut';
       }
     }
-    const parts = segment(target, bed, connector, $('order').value);
+    const parts = await segment(target, bed, connector, $('order').value);
     variant(obj, parts, 'Segment');
     return parts.length + ' pieces. Check seams, connector clearance and fit before printing.';
   });

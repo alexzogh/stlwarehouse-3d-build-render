@@ -3,6 +3,7 @@ mod engine;
 mod presets;
 mod project;
 mod storage;
+mod video;
 
 #[tauri::command]
 async fn run_engine(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
@@ -157,6 +158,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             run_engine,
             get_cli_args,
+            video::video_begin,
+            video::video_frame,
+            video::video_end,
             log_from_frontend,
             save_diag,
             open_url,
@@ -168,6 +172,7 @@ pub fn run() {
             batch::list_models_in_folder,
             batch::read_model_file,
             batch::read_model_bytes,
+            batch::index_model,
             batch::write_output,
             batch::pick_folder,
             batch::pick_model_file,

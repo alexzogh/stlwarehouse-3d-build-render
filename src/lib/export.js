@@ -1,3 +1,5 @@
+import {invoke} from '@tauri-apps/api/core';
+import {desktopEngine} from './engine.js';
 import * as THREE from 'three';
 import { saveOutputFile } from './tauri.js';
 import * as ffmpeg from './ffmpeg.js';
@@ -50,7 +52,9 @@ async function encodeVideo(viewer, options) {
 
   ffmpeg.setFrameContext({ total: totalFrames });
   ffmpeg.setProgressCallback((ratio) => onProgress(ratio));
-  await ffmpeg.loadFFmpeg();
+  const native=desktopEngine() && await invoke('video_begin',{fps});
+  let finished=false;
+  if (!native) await ffmpeg.loadFFmpeg();
 
   const model = viewer.model;
   const startAngle = model?.rotation.y ?? 0;
@@ -63,12 +67,19 @@ async function encodeVideo(viewer, options) {
       const blob = await viewer.captureFrameSized(width, height);
       if (!blob) throw new Error(`Frame ${i} capture failed`);
       const data = new Uint8Array(await blob.arrayBuffer());
-      ffmpeg.writeFile(frameName(i), data);
+      if(native) await invoke('video_frame',data);
+      else ffmpeg.writeFile(frameName(i), data);
       onProgress(((i + 1) / totalFrames) * 0.5);
     }
     // Restore orientation.
     if (model) model.rotation.y = startAngle;
 
+    if(native) {
+      const data=new Uint8Array(await invoke('video_end',{cancel:false}));
+      finished=true;
+      onProgress(1);
+      return data;
+    }
     // 2. Encode with ffmpeg (second half of progress comes from ffmpeg itself).
     const ret = await ffmpeg.run([
       '-framerate', String(fps),
@@ -84,9 +95,12 @@ async function encodeVideo(viewer, options) {
     return ffmpeg.readFile('out.mp4');
   } finally {
     if (model) model.rotation.y = startAngle;
-    // Clean up virtual FS.
-    for (let i = 0; i < totalFrames; i++) ffmpeg.unlink(frameName(i));
-    ffmpeg.unlink('out.mp4');
+    if (native) {
+      if (!finished) await invoke('video_end',{cancel:true}).catch(()=>{});
+    } else {
+      for (let i = 0; i < totalFrames; i++) ffmpeg.unlink(frameName(i));
+      ffmpeg.unlink('out.mp4');
+    }
     ffmpeg.setProgressCallback(null);
   }
 }

@@ -1,4 +1,4 @@
-import { desktopEngine, nativeZip, extractArchive } from './engine.js';
+import { desktopEngine, runEngine, extractArchive } from './engine.js';
 // Project files (feature: .swh save/load + autosave): serialise the whole
 // scene — every top-level object's transform, visibility, per-object material
 // colour and mesh geometry — into a single ZIP package, and rebuild it.
@@ -179,7 +179,7 @@ export function buildProjectZip(project) {
 
 export function compressProject(viewer, options) {
   const files = projectFiles(collectProject(viewer, options));
-  if (desktopEngine()) return nativeZip(files);
+  if (desktopEngine()) return runEngine('save-project',{files}).then(result=>result.bytes);
   return new Promise((resolve, reject) => {
     zip(files, { level: 4 }, (error, result) => error ? reject(error) : resolve(result));
   });

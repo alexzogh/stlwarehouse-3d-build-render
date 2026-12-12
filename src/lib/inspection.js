@@ -1,3 +1,4 @@
+import {desktopEngine,runEngine} from './engine.js';
 import * as THREE from 'three';
 import { materialize } from './operations.js';
 
@@ -11,9 +12,10 @@ function triangles(source) {
 
 export async function inspect(source, other, wall, mm, progress, signal) {
   const geometry = triangles(source);
-  const worker = new Worker(new URL('./inspection-worker.js', import.meta.url), { type: 'module' });
+  const native = !other && desktopEngine();
+  const worker = native ? null : new Worker(new URL('./inspection-worker.js', import.meta.url), { type: 'module' });
   try {
-    const result = await new Promise((resolve, reject) => {
+    const result = native ? await wallSamples(geometry,mm,wall,signal) : await new Promise((resolve, reject) => {
       signal.addEventListener('abort', () => reject(Error('Inspection cancelled')), { once: true });
       worker.onerror = e => reject(Error(e.message));
       worker.onmessage = ({ data }) => {
@@ -32,7 +34,7 @@ export async function inspect(source, other, wall, mm, progress, signal) {
     return { mesh, report: result.changes + 'Face-center samples: ' + result.min.toFixed(3) + ' to ' + result.max.toFixed(3) +
       ' mm · ' + result.unknown + ' unresolved (gray). ' + legend };
   } finally {
-    worker.terminate();
+    worker?.terminate();
   }
 }
 
@@ -80,4 +82,21 @@ export function filamentParts(source, slots) {
     part.userData.matColor = '#' + slots[i].getHexString();
     return [part];
   });
+}
+
+async function wallSamples(geometry,mm,wall,signal) {
+  const {bytes}=await runEngine('walls',{objects:[new THREE.Mesh(geometry)],params:{mm}});
+  if(signal.aborted) throw Error('Inspection cancelled');
+  const samples=new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
+  let min=Infinity,max=0,thin=0,unknown=0;
+  const colors=new Float32Array(samples.length*9);
+  const color=new THREE.Color();
+  samples.forEach((v,i)=>{
+    if (v<0) unknown++;
+    else { min=Math.min(min,v);max=Math.max(max,v);if(v<wall) thin++; }
+    color.set(v<0?'#888888':v<wall?'#ed3030':v<wall*1.2?'#ffa600':v>wall*4?'#338aff':'#32be7a');
+    for(let j=0;j<9;j+=3) color.toArray(colors,9*i+j);
+  });
+  if(!Number.isFinite(min)) throw Error('No opposing faces found. Check normals or repair the mesh.');
+  return {min,max,unknown,thin,colors,changes:''};
 }

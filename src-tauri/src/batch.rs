@@ -302,3 +302,19 @@ mod tests {
         }
     }
 }
+
+/// Return the digest and model in one read so a concurrent edit cannot mismatch them.
+#[tauri::command]
+pub async fn index_model(path: String) -> Result<tauri::ipc::Response, String> {
+    use sha2::{Digest, Sha256};
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let mut bytes = vec![0; 32];
+        std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|e| e.to_string())?;
+        let digest = Sha256::digest(&bytes[32..]);
+        bytes[..32].copy_from_slice(&digest);
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

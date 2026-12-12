@@ -1,0 +1,424 @@
+//! Streaming XML reader. Component references are scoped to the ZIP package.
+use super::*;
+use quick_xml::{
+    events::{BytesStart, Event},
+    Reader,
+};
+use std::collections::HashSet;
+type Matrix = [f64; 12];
+const ID: Matrix = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.];
+struct Reference {
+    path: String,
+    id: u32,
+    matrix: Matrix,
+}
+struct Tri {
+    ids: [u32; 3],
+    palette: u32,
+    colors: [u32; 3],
+}
+#[derive(Default)]
+struct ObjectData {
+    name: String,
+    points: Vec<Point>,
+    faces: Vec<Tri>,
+    refs: Vec<Reference>,
+    palette: u32,
+    index: u32,
+}
+#[derive(Default)]
+struct Document {
+    unit: f64,
+    objects: HashMap<u32, ObjectData>,
+    build: Vec<Reference>,
+    colors: HashMap<u32, Vec<[f32; 3]>>,
+}
+
+fn attribute(e: &BytesStart, key: &[u8]) -> Result<Option<String>> {
+    for a in e.attributes() {
+        let a = a?;
+        if a.key.local_name().as_ref() == key {
+            return Ok(Some(a.unescape_value()?.into_owned()));
+        }
+    }
+    Ok(None)
+}
+fn resolve(base: &str, path: &str) -> Result<String> {
+    if path.contains([':', 92 as char]) || path.starts_with("//") {
+        return Err("Only internal 3MF parts are supported".into());
+    }
+    let mut parts: Vec<_> = if path.starts_with('/') {
+        vec![]
+    } else {
+        base.split('/')
+            .rev()
+            .skip(1)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
+    };
+    for component in path.split('/') {
+        match component {
+            "" | "." => {}
+            ".." => {
+                parts.pop().ok_or("Invalid package path")?;
+            }
+            _ => parts.push(component),
+        }
+    }
+    Ok(parts.join("/"))
+}
+fn transform(m: Matrix, p: Point) -> Point {
+    std::array::from_fn(|i| m[i] * p[0] + m[i + 3] * p[1] + m[i + 6] * p[2] + m[i + 9])
+}
+fn compose(parent: Matrix, child: Matrix) -> Matrix {
+    let mut m = ID;
+    for r in 0..4 {
+        for c in 0..3 {
+            m[3 * r + c] = (0..3)
+                .map(|k| child[3 * r + k] * parent[3 * k + c])
+                .sum::<f64>()
+                + if r == 3 { parent[9 + c] } else { 0. };
+        }
+    }
+    m
+}
+fn read_doc(bytes: &[u8], path: &str) -> Result<Document> {
+    let mut reader = Reader::from_reader(bytes);
+    let mut doc = Document::default();
+    let mut obj = None;
+    let mut palette = 0;
+    let mut depth = 0;
+    loop {
+        let ev = reader.read_event()?;
+        if matches!(ev, Event::Start(_)) {
+            depth += 1;
+        }
+        match ev {
+            Event::Start(e) | Event::Empty(e) => {
+                let attr = |k: &[u8]| attribute(&e, k);
+                let num = |k: &[u8]| -> Result<u32> {
+                    Ok(attr(k)?.ok_or("Missing 3MF identifier")?.parse()?)
+                };
+                let optional = |k: &[u8], default: u32| -> Result<u32> {
+                    Ok(attr(k)?.map(|s| s.parse()).transpose()?.unwrap_or(default))
+                };
+                match e.local_name().as_ref() {
+                    b"model" => {
+                        doc.unit = match attr(b"unit")?.as_deref().unwrap_or("millimeter") {
+                            "millimeter" => 1.,
+                            "micron" => 0.001,
+                            "centimeter" => 10.,
+                            "inch" => 25.4,
+                            "foot" => 304.8,
+                            "meter" => 1000.,
+                            _ => return Err("Unknown 3MF unit".into()),
+                        };
+                    }
+                    b"object" => {
+                        let id = num(b"id")?;
+                        obj = Some(id);
+                        if doc
+                            .objects
+                            .insert(
+                                id,
+                                ObjectData {
+                                    name: attr(b"name")?.unwrap_or_else(|| format!("object_{id}")),
+                                    palette: optional(b"pid", 0)?,
+                                    index: optional(b"pindex", 0)?,
+                                    ..Default::default()
+                                },
+                            )
+                            .is_some()
+                        {
+                            return Err("Duplicate object id".into());
+                        }
+                    }
+                    b"vertex" => {
+                        let mut point = [f64::NAN; 3];
+                        for a in e.attributes() {
+                            let a = a?;
+                            let i = match a.key.as_ref() {
+                                b"x" => 0,
+                                b"y" => 1,
+                                b"z" => 2,
+                                _ => continue,
+                            };
+                            point[i] = std::str::from_utf8(&a.value)?.parse()?;
+                        }
+                        if !point.iter().all(|v| v.is_finite()) {
+                            return Err("Invalid 3MF vertex".into());
+                        }
+                        doc.objects
+                            .get_mut(&obj.ok_or("Unexpected vertex")?)
+                            .ok_or("Missing object")?
+                            .points
+                            .push(point);
+                    }
+                    b"triangle" => {
+                        let o = doc
+                            .objects
+                            .get_mut(&obj.ok_or("Unexpected triangle")?)
+                            .ok_or("Missing object")?;
+                        let mut ids = [u32::MAX; 3];
+                        let mut colors = [u32::MAX; 3];
+                        let mut pid = o.palette;
+                        for a in e.attributes() {
+                            let a = a?;
+                            let n = || {
+                                std::str::from_utf8(&a.value)?
+                                    .parse::<u32>()
+                                    .map_err(Into::into)
+                            };
+                            let n: Result<u32> = match a.key.as_ref() {
+                                b"v1" | b"v2" | b"v3" | b"p1" | b"p2" | b"p3" | b"pid" => n(),
+                                _ => continue,
+                            };
+                            match a.key.as_ref() {
+                                b"pid" => pid = n?,
+                                k => {
+                                    let i = (k[1] - b'1') as usize;
+                                    if k[0] == b'v' {
+                                        ids[i] = n?
+                                    } else {
+                                        colors[i] = n?
+                                    }
+                                }
+                            }
+                        }
+                        if ids.iter().any(|i| *i as usize >= o.points.len()) {
+                            return Err("Invalid 3MF triangle index".into());
+                        }
+                        if colors[0] == u32::MAX {
+                            colors[0] = o.index;
+                        }
+                        for i in 1..3 {
+                            if colors[i] == u32::MAX {
+                                colors[i] = colors[0];
+                            }
+                        }
+                        o.faces.push(Tri {
+                            ids,
+                            palette: pid,
+                            colors,
+                        });
+                    }
+                    b"component" | b"item" => {
+                        let mut matrix = ID;
+                        if let Some(t) = attr(b"transform")? {
+                            let values = t
+                                .split_whitespace()
+                                .map(str::parse::<f64>)
+                                .collect::<std::result::Result<Vec<_>, _>>()?;
+                            if values.len() != 12 || !values.iter().all(|v| v.is_finite()) {
+                                return Err("Invalid 3MF transform".into());
+                            }
+                            matrix.copy_from_slice(&values);
+                        }
+                        let reference = Reference {
+                            path: match attr(b"path")? {
+                                Some(other) => resolve(path, &other)?,
+                                None => path.to_string(),
+                            },
+                            id: num(b"objectid")?,
+                            matrix,
+                        };
+                        if e.local_name().as_ref() == b"item" {
+                            doc.build.push(reference);
+                        } else {
+                            doc.objects
+                                .get_mut(&obj.ok_or("Unexpected component")?)
+                                .ok_or("Missing assembly")?
+                                .refs
+                                .push(reference);
+                        }
+                    }
+                    b"basematerials" | b"colorgroup" => palette = num(b"id")?,
+                    b"base" | b"color" => {
+                        let raw = attr(b"displaycolor")?
+                            .or(attr(b"color")?)
+                            .unwrap_or_default();
+                        let s = raw.trim_start_matches('#');
+                        let mut rgb = [1.; 3];
+                        if s.is_ascii() && s.len() >= 6 {
+                            for i in 0..3 {
+                                let v = u8::from_str_radix(&s[2 * i..2 * i + 2], 16)? as f32 / 255.;
+                                rgb[i] = if v <= 0.04045 {
+                                    v / 12.92
+                                } else {
+                                    ((v + 0.055) / 1.055).powf(2.4)
+                                };
+                            }
+                        }
+                        doc.colors.entry(palette).or_default().push(rgb);
+                    }
+                    _ => {}
+                }
+            }
+            Event::End(e) => {
+                depth -= 1;
+                if e.local_name().as_ref() == b"object" {
+                    obj = None;
+                }
+            }
+            Event::DocType(_) => return Err("Unsupported document type".into()),
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if depth != 0 || doc.unit == 0. {
+        return Err("Incomplete model XML".into());
+    }
+    Ok(doc)
+}
+struct Scene<'a> {
+    docs: &'a HashMap<String, Document>,
+    active: HashSet<(String, u32)>,
+    out: Vec<u8>,
+    visits: usize,
+}
+impl Scene<'_> {
+    fn append(&mut self, r: &Reference, parent: Matrix, unit: f64) -> Result<()> {
+        self.visits += 1;
+        let key = (r.path.clone(), r.id);
+        if self.visits > 100_000 || self.active.len() > 128 || !self.active.insert(key.clone()) {
+            return Err("Cyclic or excessive 3MF assembly".into());
+        }
+        let doc = self
+            .docs
+            .get(&r.path)
+            .ok_or_else(|| format!("Missing component file {}", r.path))?;
+        let o = doc.objects.get(&r.id).ok_or("Missing component object")?;
+        let mut local = r.matrix;
+        for x in &mut local[9..] {
+            *x *= unit;
+        }
+        let matrix = compose(parent, local);
+        for child in &o.refs {
+            self.append(child, matrix, doc.unit)?;
+        }
+        if !o.faces.is_empty() {
+            let paint = o.faces.iter().any(|f| doc.colors.contains_key(&f.palette));
+            let info = serde_json::to_vec(&(o.name.as_str(), o.faces.len() * 3, paint))?;
+            if self.out.len() + info.len() + o.faces.len() * if paint { 72 } else { 36 }
+                > 1_500_000_000
+            {
+                return Err("Expanded 3MF mesh too large".into());
+            }
+            self.out.extend((info.len() as u32).to_le_bytes());
+            self.out.extend(info);
+            while self.out.len() % 4 != 0 {
+                self.out.push(0);
+            }
+            let row = |i: usize| [matrix[i], matrix[i + 1], matrix[i + 2]];
+            let order = if dot(row(0), cross(row(3), row(6))) < 0. {
+                [0, 2, 1]
+            } else {
+                [0, 1, 2]
+            };
+            for face in &o.faces {
+                for k in order {
+                    let p = transform(matrix, o.points[face.ids[k] as usize].map(|v| v * doc.unit));
+                    for v in p {
+                        let value = v as f32;
+                        if !value.is_finite() {
+                            return Err("Invalid transformed vertex".into());
+                        }
+                        self.out.extend(value.to_le_bytes());
+                    }
+                }
+            }
+            if paint {
+                for f in &o.faces {
+                    for k in order {
+                        let rgb = doc
+                            .colors
+                            .get(&f.palette)
+                            .and_then(|pal| pal.get(f.colors[k] as usize))
+                            .copied()
+                            .unwrap_or([1.; 3]);
+                        for v in rgb {
+                            self.out.extend(v.to_le_bytes());
+                        }
+                    }
+                }
+            }
+        }
+        self.active.remove(&key);
+        Ok(())
+    }
+}
+pub(super) fn read(bytes: &[u8]) -> Result<Vec<u8>> {
+    let data = unpack(bytes, false)?;
+    let mut input = data.as_slice();
+    let mut docs = HashMap::new();
+    let mut root = None;
+    while !input.is_empty() {
+        let n = u32::from_le_bytes(take(&mut input, 4)?.try_into()?) as usize;
+        let size = u32::from_le_bytes(take(&mut input, 4)?.try_into()?) as usize;
+        let name = std::str::from_utf8(take(&mut input, n)?)?.trim_start_matches('/');
+        let xml = take(&mut input, size)?;
+        if name == "_rels/.rels" {
+            let mut reader = Reader::from_reader(xml);
+            loop {
+                match reader.read_event()? {
+                    Event::Start(e) | Event::Empty(e)
+                        if e.local_name().as_ref() == b"Relationship" =>
+                    {
+                        if attribute(&e, b"Type")?.is_some_and(|s| s.ends_with("/3dmodel")) {
+                            root = Some(resolve(
+                                "",
+                                &attribute(&e, b"Target")?.ok_or("Missing model target")?,
+                            )?);
+                            break;
+                        }
+                    }
+                    Event::Eof => break,
+                    _ => {}
+                }
+            }
+        } else if name.to_ascii_lowercase().ends_with(".model") {
+            if docs.insert(name.to_owned(), read_doc(xml, name)?).is_some() {
+                return Err("Duplicate model".into());
+            }
+        }
+    }
+    let path = root
+        .or_else(|| {
+            docs.keys()
+                .find(|n| n.eq_ignore_ascii_case("3D/3dmodel.model"))
+                .cloned()
+        })
+        .or_else(|| docs.keys().min().cloned())
+        .ok_or("Missing 3MF model")?;
+    let main = docs.get(&path).ok_or("Missing root model")?;
+    let mut scene = Scene {
+        docs: &docs,
+        active: HashSet::new(),
+        out: Vec::new(),
+        visits: 0,
+    };
+    for item in &main.build {
+        scene.append(item, ID, main.unit)?;
+    }
+    if main.build.is_empty() {
+        let mut ids: Vec<_> = main.objects.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            scene.append(
+                &Reference {
+                    path: path.clone(),
+                    id,
+                    matrix: ID,
+                },
+                ID,
+                main.unit,
+            )?;
+        }
+    }
+    if scene.out.is_empty() {
+        return Err("No printable 3MF objects".into());
+    }
+    Ok(scene.out)
+}

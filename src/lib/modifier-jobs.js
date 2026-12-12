@@ -3,10 +3,27 @@ import { packGeometry, transferList, unpackGeometry } from './geometry-job.js';
 import { materialize } from './operations.js';
 import { showProgress, setProgress, hideProgress, progressVisible } from './progress.js';
 
+import { desktopEngine } from './engine.js';
+import { nativeMeshes,surface,reindex } from './native-mesh.js';
+
 let worker;
 
 export async function buildVariant(source, steps, mm) {
   if (progressVisible()) throw Error('Finish the current operation first');
+  const active=steps.filter(step=>step.enabled!==false);
+  if (desktopEngine() && active.length===1) {
+    const {type,value}=active[0];
+    if (type==='Weld (mm)') {
+      const {result}=await reindex(materialize(source),'repair',{tolerance:value/mm});
+      return new THREE.Mesh(result,new THREE.MeshStandardMaterial());
+    }
+    if (type==='Hollow (mm)' || type==='Drained shell (mm)') {
+      const {parts}=await nativeMeshes('hollow',[source],{
+        thickness:value/mm,drains:type==='Drained shell (mm)',drainRadius:1.5/mm,drainCount:2
+      });
+      return new THREE.Mesh(surface(parts[0]),new THREE.MeshStandardMaterial());
+    }
+  }
   const start = performance.now();
   try {
     return await new Promise((resolve,reject) => {

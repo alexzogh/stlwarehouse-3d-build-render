@@ -13,7 +13,7 @@ import { collectProject, projectFiles, parseProjectZip, objectsFromProject } fro
 import { analyzeObject, nativeReport } from '../src/lib/build/printability.js';
 
 const dir = mkdtempSync(join(tmpdir(),'studio-engine-'));
-const cli = 'src-tauri/target/release/examples/engine-check' + (process.platform === 'win32' ? '.exe' : '');
+const cli = 'src-tauri/target/'+(process.argv.includes('--debug')?'debug':'release')+'/examples/engine-check' + (process.platform === 'win32' ? '.exe' : '');
 function run(op, options) {
   const start = performance.now();
   const {packet,triangleCount} = enginePacket(op,options);
@@ -69,9 +69,18 @@ try {
   geo.computeBoundingBox();
   assert.deepEqual(geo.boundingBox.getSize(new T.Vector3()).toArray(),[200,80,60]);
   const files = projectFiles(collectProject({getObjects:()=>objects},{mmPerUnit:10}));
-  const zipped = new Uint8Array(run('zip',{files}));
+  const zipped = new Uint8Array(run('save-project',{files}));
+  const shifted=root.clone();
+  shifted.position.set(50,24,-100);
+  assert.deepEqual(run('fingerprint',{objects}),run('fingerprint',{objects:[shifted]}));
+  const larger=shifted.clone();
+  larger.scale.setScalar(2);
+  assert.notDeepEqual(run('fingerprint',{objects}),run('fingerprint',{objects:[larger]}));
   const inflated = unpackRecords(new Uint8Array(run('unpack-project',{files:{input:zipped}})));
-  for (const [name,value] of Object.entries(files)) assert.deepEqual(inflated[name],value);
+  for (const [name,value] of Object.entries(files)) {
+    if(name==='project.json') assert.deepEqual(JSON.parse(strFromU8(inflated[name])),JSON.parse(strFromU8(value)));
+    else assert.deepEqual(inflated[name],value);
+  }
   const project = parseProjectZip(zipped);
   const attributes = new Float32Array(new Uint8Array(run('read-stl',{files:{input:stl}})).buffer);
   assert.deepEqual(attributes.subarray(0,108),geo.attributes.position.array);

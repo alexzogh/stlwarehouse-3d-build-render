@@ -1,5 +1,11 @@
 //! Binary mesh operations. A little-endian header length and JSON descriptors
 //! precede packed position, index and optional linear RGB buffers.
+#[path = "archive.rs"]
+mod archive;
+#[path = "solid.rs"]
+mod solid;
+#[path = "three_mf.rs"]
+mod three_mf;
 use serde::Deserialize;
 use std::{
     collections::HashMap,
@@ -27,6 +33,8 @@ struct Object {
 #[derive(Deserialize)]
 struct Request {
     operation: String,
+    #[serde(default)]
+    params: serde_json::Value,
     #[serde(default)]
     objects: Vec<Object>,
     #[serde(default)]
@@ -452,6 +460,8 @@ pub fn process(mut input: &[u8]) -> Result<Vec<u8>> {
         return Err("Invalid unit scale".into());
     }
     match request.operation.as_str() {
+        "save-project" => return archive::save(&request.files, input),
+        "read-3mf" => return three_mf::read(input),
         "unpack-project" => return unpack(input, true),
         "unpack-3mf" => return unpack(input, false),
         "read-stl" => return read_stl(input, scale),
@@ -478,11 +488,12 @@ pub fn process(mut input: &[u8]) -> Result<Vec<u8>> {
         "zip" if meshes.is_empty() => {}
         "3mf" if !meshes.is_empty() => three_mf(&meshes, &mut zip)?,
         "stl" if meshes.len() == 1 => return stl(&meshes[0]),
+        "fingerprint" if meshes.len() == 1 => return archive::fingerprint(&meshes[0]),
         "orient" if meshes.len() == 1 => {
             return orientations(&meshes[0], request.angle.unwrap_or(45.))
         }
         "inspect" if meshes.len() == 1 => return inspect(&meshes[0], request.angle.unwrap_or(45.)),
-        _ => return Err("Invalid geometry operation".into()),
+        _ => return solid::run(&request.operation, &meshes, &request.params),
     }
     Ok(zip.finish()?.into_inner())
 }

@@ -22,9 +22,9 @@ function xyz(attribute) {
   return values;
 }
 
-export function enginePacket(operation, { objects = [], files = {}, scale = 1, angle, objectColor } = {}) {
+export function enginePacket(operation, { objects = [], files = {}, scale = 1, angle, objectColor, params } = {}) {
   const chunks = [];
-  const header = { operation, files: [], objects: [], scale, angle };
+  const header = { operation, files: [], objects: [], scale, angle, params };
   for (const [name, bytes] of Object.entries(files)) {
     header.files.push([name, bytes.byteLength]);
     chunks.push(byteView(bytes));

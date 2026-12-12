@@ -4,7 +4,14 @@ include!("../src/lib.rs");
 #[tauri::command]
 fn finish_test(app: tauri::AppHandle, message: String, passed: bool) {
     println!("{message}");
-    app.exit(if passed { 0 } else { 1 });
+    use tauri::Manager;
+    if !passed {
+        app.exit(1);
+        return;
+    }
+    // Destroy the webview on the event loop before the last window exits.
+    let window = app.get_webview_window("main").unwrap();
+    window.close().unwrap();
 }
 
 // Replace only the interactive Save As dialog with a temporary output path.
@@ -71,6 +78,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_cli_args,
+            video::video_begin,
+            video::video_frame,
+            video::video_end,
             timed::measure,
             test_output,
             test_pick,

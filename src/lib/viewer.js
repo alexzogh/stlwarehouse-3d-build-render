@@ -1,4 +1,4 @@
-import { desktopEngine, runEngine, extractArchive } from './engine.js';
+import { desktopEngine, runEngine } from './engine.js';
 import * as THREE from 'three';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -511,8 +511,11 @@ export class Viewer {
       // 3MF is a ZIP+XML container; parse it ourselves (see threemf.js).
       // Authored colors are baked into vertex colors and the parser stores
       // the shared material in userData.origMaterial for "Original" mode.
-      const files = desktopEngine() ? await extractArchive('3mf',new Uint8Array(toArrayBuffer(data))) : null;
-      const result = parseThreeMF(data,files);
+      if (desktopEngine()) {
+        const {bytes} = await runEngine('read-3mf',{files:{input:new Uint8Array(toArrayBuffer(data))}});
+        return {type,object:readNativeAssembly(bytes)};
+      }
+      const result = parseThreeMF(data);
       return { type, object: result.object };
     }
     throw new Error(`Unknown type ${type}`);
@@ -1038,4 +1041,31 @@ export class Viewer {
 
 function container_setup(viewer) {
   viewer.container.appendChild(viewer.renderer.domElement);
+}
+export function readNativeAssembly(bytes) {
+  const group=new THREE.Group();
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+  const decoder=new TextDecoder();
+  let at=0;
+  function attribute(count) {
+    const values=new Float32Array(bytes.buffer,bytes.byteOffset+at,count*3);
+    at+=values.byteLength;
+    return new THREE.BufferAttribute(values,3);
+  }
+  while (at<bytes.length) {
+    const len=view.getUint32(at,true);
+    at+=4;
+    const [name,count,paint]=JSON.parse(decoder.decode(bytes.subarray(at,at+len)));
+    at=Math.ceil((at+len)/4)*4;
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',attribute(count));
+    if(paint) geometry.setAttribute('color',attribute(count));
+    geometry.computeVertexNormals();
+    const material=new THREE.MeshStandardMaterial({vertexColors:paint,roughness:0.55});
+    const mesh=new THREE.Mesh(geometry,material);
+    mesh.name=name;
+    if(paint) mesh.userData.origMaterial=material;
+    group.add(mesh);
+  }
+  return group;
 }

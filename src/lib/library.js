@@ -1,3 +1,5 @@
+import {desktopEngine,runEngine} from './engine.js';
+import {invoke} from '@tauri-apps/api/core';
 import * as THREE from 'three';
 import { Viewer } from './viewer.js';
 import { listModelsInFolder, readModelBytes, pickFolder } from './tauri.js';
@@ -104,6 +106,8 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
         if (!folder) return;
         const models = await listModelsInFolder(folder);
         const cards = await read('cards');
+        const shapes = new Map(cards.filter(c=>c.fingerprint).map(c=>[c.fingerprint,c]));
+        let matches=0;
         const hashes = new Set(cards.map(c => c.hash));
         const existing = new Map(cards.map(c => [c.path, c]));
         const host = document.createElement('div');
@@ -127,12 +131,19 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
             if (!scanning) break;
             $('studio-message').textContent = 'Indexing ' + model.name;
             try {
-              const bytes = await readModelBytes(model.path);
-              const digest = await crypto.subtle.digest('SHA-256',bytes);
-              const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
               const old = existing.get(model.path);
+              const record = desktopEngine() ? new Uint8Array(await invoke('index_model',{path:model.path})) : null;
+              const bytes = record ? record.subarray(32) : await readModelBytes(model.path);
+              const digest = record ? record.subarray(0,32) : await crypto.subtle.digest('SHA-256',bytes);
+              const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
+              if (old?.hash===hash && old.fingerprint) {indexed++; continue;}
               if (hashes.has(hash) && !old) { duplicates++; continue; }
-              await stage.loadModel(bytes.buffer,model.name);
+              await stage.loadModel(record?bytes.slice().buffer:bytes.buffer,model.name);
+              const fingerprint=record ? new TextDecoder().decode((await runEngine('fingerprint',{objects:[stage.model]})).bytes) : null;
+              const similar=shapes.get(fingerprint);
+              const match=similar && similar.path!==model.path;
+              if (match) matches++;
+              if (fingerprint && !similar) shapes.set(fingerprint,model);
               const report = await inspectObject(stage.model);
               const image = await createImageBitmap(await stage.captureFrameSized(320,240));
               const canvas = document.createElement('canvas');
@@ -141,8 +152,9 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               canvas.getContext('2d').drawImage(image,0,0);
               image.close();
               const dimensions = Object.values(report.dims).map(v => v.toFixed(1)).join(' × ');
-              const info = dimensions + ' mm · ' + report.tris + ' tris · ' + report.edges.boundary + ' open edges';
-              await update({ id:old?.id || crypto.randomUUID(), name:model.name, path:model.path, hash,
+              const info = dimensions + ' mm · ' + report.tris + ' tris · ' + report.edges.boundary + ' open edges' +
+                (match ? ' · Same shape as '+similar.name : '');
+              await update({ id:old?.id || crypto.randomUUID(), name:model.name, path:model.path, hash, fingerprint,
                 tags:old?.tags || $('library-tags').value, favorite:old?.favorite || false,
                 time:Date.now(), info, image:canvas.toDataURL('image/webp') },null,false);
               hashes.add(hash);
@@ -152,7 +164,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               if (error.name === 'QuotaExceededError') throw error;
             }
           }
-          return indexed + ' indexed · ' + duplicates + ' duplicates · ' + failed + ' failed';
+          return indexed + ' indexed · ' + duplicates + ' duplicates · ' + matches + ' matching shapes · ' + failed + ' failed';
         } finally {
           stage?.dispose();
           host.remove();

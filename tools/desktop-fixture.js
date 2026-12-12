@@ -27,6 +27,8 @@
     await wait(()=>status('project-status').includes('Saved'));
     click('btn-project-open');
     await wait(()=>status('project-status').includes('Opened'));
+    const video=await window.__psv.render360Video(viewer,{width:160,height:120,duration:1,fps:4});
+    if(String.fromCharCode(...video.slice(4,8))!=='ftyp') throw Error('Invalid video');
     const sphere=new THREE.Mesh(new THREE.SphereGeometry(50,1024,512));
     viewer.addObject(sphere,'Sphere',{fit:true});
     viewer.setSelected(sphere);
@@ -45,7 +47,7 @@
     const exportMs=Math.round(performance.now()-started);
     const metadata=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({kind:'Batch',folder,name:'batch.3mf'}))));
     await send('write_output',new Uint8Array(bytes),{headers:{'x-studio-output':metadata}});
-    await send('finish_test',{passed:true,message:JSON.stringify({dimensions,inspectMs,orientMs,exportMs})});
+    await send('finish_test',{passed:true,message:JSON.stringify({dimensions,inspectMs,orientMs,exportMs,videoBytes:video.length})});
   } catch(error) {
     await send('finish_test',{passed:false,message:String(error)+' '+(error.stack||'')+' '+document.getElementById('export-status')?.textContent});
   }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { Viewer } from './lib/viewer.js';
+import { HoverPreview } from './lib/hover-preview.js';
 import { MaterialManager, MaterialModes, PBRPresets, listMaterialPresets } from './lib/materials.js';
 import { LightingManager, LIGHTING_PRESETS } from './lib/lighting.js';
 import { BackgroundManager, BackgroundTypes } from './lib/background.js';
@@ -114,6 +115,10 @@ transformControls.addEventListener('objectChange', () => {
 
 const measureTool = new MeasureTool(viewer);
 const lithoPlacement = new LithoPlacementTool(viewer);
+// Hover preview: shows the face / brush extent under the cursor before a click
+// (feature: intelligent paint). Lives in the scene, so it is never picked or
+// exported. Driven by the pointer handlers below.
+const hoverPreview = new HoverPreview(viewer);
 
 let currentModelName = null;
 let batchFolder = null;
@@ -622,6 +627,53 @@ viewer.renderer.domElement.addEventListener('pointerup', (e) => {
     return;
   }
   if (!(e.ctrlKey || e.metaKey)) viewer.setSelected(null);
+});
+
+// ---------------------------------------------------------------------------
+// Wire: hover preview (feature: intelligent paint) — show the face and brush
+// extent under the cursor before a click, so the user can see exactly where
+// paint will land. The raycast is coalesced to one per animation frame; the
+// preview is hidden while dragging/orbiting and when paint mode is off.
+// ---------------------------------------------------------------------------
+let hoverPending = null;
+let hoverRaf = 0;
+let hoverPointerDown = false;
+viewer.renderer.domElement.addEventListener('pointerdown', () => {
+  hoverPointerDown = true;
+  hoverPreview.clear();
+});
+window.addEventListener('pointerup', () => {
+  hoverPointerDown = false;
+});
+viewer.renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!$('paint-enabled').checked || hoverPointerDown) {
+    hoverPending = null;
+    hoverPreview.clear();
+    return;
+  }
+  hoverPending = { x: e.clientX, y: e.clientY };
+  if (!hoverRaf) {
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      if (!hoverPending || hoverPointerDown) return;
+      const { x, y } = hoverPending;
+      hoverPending = null;
+      hoverPreview.update(x, y, {
+        enabled: $('paint-enabled').checked,
+        colorHex: $('paint-color').value,
+        mode: $('paint-mode').value,
+        radiusPct: parseFloat($('paint-radius').value) || 8,
+      });
+    });
+  }
+});
+viewer.renderer.domElement.addEventListener('pointerleave', () => {
+  hoverPending = null;
+  hoverPreview.clear();
+});
+// Hide the preview immediately when paint mode is toggled off.
+$('paint-enabled').addEventListener('change', () => {
+  if (!$('paint-enabled').checked) hoverPreview.clear();
 });
 
 // ---------------------------------------------------------------------------

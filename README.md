@@ -2,11 +2,11 @@
 
 **From downloaded model to finished print.**
 
-[Windows x64 · Public release 0.1.1](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/tag/v0.1.1) · [Build the 0.2.1 candidate](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION.md) · [AGPL-3.0](LICENSE)
+[Windows x64 · Public release 0.2.1](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/tag/v0.2.1) · [Build from source](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION.md) · [AGPL-3.0](LICENSE)
 
 STLWarehouse Studio is a free, open-source Windows application for people who print, customize, and share 3D models. Find a model in your collection, repair it, divide it into printable parts, and make matching product images without rebuilding the scene in another application. Open the finished parts in your slicer to set up the plate and generate printer instructions.
 
-> **Which version should I use?** This page describes the **0.2.1 release candidate** on `feature/stlwarehouse-studio`. The [published Windows download](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest) is **0.1.1**, listed under the earlier STLWarehouse 3D Build & Render name. It predates the five-workspace interface and many of the tools below.
+> **Version note.** This page describes **STLWarehouse Studio 0.2.1**, the current public Windows release. Earlier 0.1.x releases were published as STLWarehouse 3D Build & Render and predate the five-workspace interface described below.
 
 [Get started](#get-started) · [Explore the tools](#five-workspaces-one-scene) · [Choose a file format](#which-file-should-i-save) · [Performance](#performance-on-a-million-triangle-model) · [Development](#how-the-desktop-app-works) · [Roadmap](#whats-next)
 
@@ -17,7 +17,7 @@ STLWarehouse Studio is a free, open-source Windows application for people who pr
 | [![Faceted sample mesh in Build](docs/screenshots/hero-build.png)](docs/screenshots/hero-build.png) | [![Raised honeycomb pattern on the sample mesh](docs/screenshots/texture-displacement.png)](docs/screenshots/texture-displacement.png) | [![Gold material under studio lighting](docs/screenshots/render-studio.png)](docs/screenshots/render-studio.png) |
 | **Build** lets you measure, repair, and reshape the part. | **Surface** adds relief that stays in the exported STL. | **Studio** changes the material and lighting while keeping the geometry intact. |
 
-Open any screenshot for a full-size view. [Download the same sample STL](https://github.com/alexzogh/stlwarehouse-3d-build-render/raw/refs/heads/feature/stlwarehouse-studio/public/models/suzanne.stl) to try it yourself.
+Open any screenshot for a full-size view. [Download the same sample STL](https://github.com/alexzogh/stlwarehouse-3d-build-render/raw/refs/heads/main/public/models/suzanne.stl) to try it yourself.
 
 ## What's new in 0.2.1
 
@@ -29,9 +29,9 @@ Open any screenshot for a full-size view. [Download the same sample STL](https:/
 
 ## Get started
 
-**For the public release**, choose the [Windows download](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest) ending in `-setup.exe` for an interactive installation, `.msi` for Windows Installer, or `-portable.exe` to run without installing.
+**To install**, choose the [Windows download](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest) ending in `-setup.exe` for an interactive installation, `.msi` for Windows Installer, or `-portable.exe` to run without installing.
 
-**For 0.2.1**, follow the [source build instructions](#build-from-source). The candidate targets 64-bit Windows with the Microsoft Edge WebView2 Runtime and a WebGL 2-capable graphics driver. Large meshes, high subdivision levels, and path tracing require more memory and GPU resources. Minimum hardware requirements have yet to be qualified.
+**To build from source**, follow the [source build instructions](#build-from-source). The app targets 64-bit Windows with the Microsoft Edge WebView2 Runtime and a WebGL 2-capable graphics driver. Large meshes, high subdivision levels, and path tracing require more memory and GPU resources. Minimum hardware requirements have yet to be qualified.
 
 ### Try your first render
 
@@ -116,7 +116,7 @@ A release build processed an indexed sphere with **1,046,528 triangles** on one 
 
 The project handler took **185 ms for the first save** and **52 ms after moving the sphere**. A bounded 128 MiB cache lets Studio reuse compressed geometry from the previous save. Every project file remains self-contained. These save times exclude scene collection and file dialogs.
 
-See [the qualification report](QUALIFICATION.md) for memory measurements, comparison with JavaScript, slicer results, and test commands. The candidate installers are unsigned. A Cura 5.2.1 session crashed during inspection and a repeat import succeeded. Physical print tests, minimum-spec hardware checks, and additional installer and slicer workflows remain open.
+See [the qualification report](QUALIFICATION.md) for memory measurements, comparison with JavaScript, slicer results, and test commands. The installers are Authenticode-signed with a local self-signed test certificate, so Windows may show a security prompt on first run. A Cura 5.2.1 session crashed during inspection and a repeat import succeeded. Physical print tests, minimum-spec hardware checks, and additional installer and slicer workflows remain open.
 
 ## How the desktop app works
 
@@ -133,12 +133,12 @@ The browser preview uses JavaScript alternatives for many geometry operations. U
 
 ## Build from source
 
-For the Windows candidate, install Git, Node.js 24 with npm, Rust with the MSVC toolchain, Visual Studio C++ Build Tools with the Windows SDK, CMake, and the WebView2 Runtime. A clean build needs network access for dependencies, including the pinned Manifold sources.
+To build for Windows, install Git, Node.js 24 with npm, Rust with the MSVC toolchain, Visual Studio C++ Build Tools with the Windows SDK, CMake, and the WebView2 Runtime. A clean build needs network access for dependencies, including the pinned Manifold sources.
 
-Run these commands in PowerShell from a directory where you want a new checkout. If you already have the branch checked out, start at `npm ci` in the repository root.
+Run these commands in PowerShell from a directory where you want a new checkout. If you already have the repository checked out, start at `npm ci` in the root of the repository.
 
 ```powershell
-git clone --branch feature/stlwarehouse-studio https://github.com/alexzogh/stlwarehouse-3d-build-render.git
+git clone https://github.com/alexzogh/stlwarehouse-3d-build-render.git
 Set-Location stlwarehouse-3d-build-render
 npm ci
 npm run tauri -- dev

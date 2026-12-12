@@ -7,7 +7,7 @@ import { serializeProject, parseProjectZip, objectsFromProject, encodeGeometryBi
 
 import { cutAlternatives, segment, evaluateStack } from './src/lib/operations.js';
 const large = new THREE.Mesh(new THREE.BoxGeometry(300, 40, 300));
-const plans = cutAlternatives(large, {bedW:200,bedH:350,bedD:200},45);
+const plans = await cutAlternatives(large, {bedW:200,bedH:350,bedD:200},45);
 assert.equal(plans['Fewest parts'].parts,2);
 const pieces = segment(large, { bedW: 200, bedH: 200, bedD: 200 }, {type:'none'}, 'xyz');
 assert.equal(pieces.length, 4);

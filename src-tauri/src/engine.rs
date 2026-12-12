@@ -326,12 +326,136 @@ fn inspect(mesh: &Mesh, angle: f64) -> Result<Vec<u8>> {
     }))?)
 }
 
+// Area-weighted candidate normals and overhang/contact estimates. A rotation
+// taking d to -Y sends n to a face with y = -dot(n,d), so no per-face
+// quaternion transforms or copies of rotated geometry are needed.
+fn orientations(mesh: &Mesh, angle: f64) -> Result<Vec<u8>> {
+    let mut ids = HashMap::new();
+    let mut buckets: Vec<(Point, f64)> = Vec::new();
+    let mut faces = Vec::with_capacity(mesh.indices.len() / 3);
+    let mut total = 0.;
+    for face in mesh.indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|i| mesh.points[face[i] as usize]);
+        let cross_product = cross(sub(b, a), sub(c, a));
+        let length = dot(cross_product, cross_product).sqrt();
+        if length == 0. {
+            continue;
+        }
+        let normal = cross_product.map(|v| v / length);
+        let area = length * 0.5;
+        let key = normal.map(|v| (v * 8. + 0.5).floor() as i8);
+        let id = *ids.entry(key).or_insert_with(|| {
+            buckets.push(([0.; 3], 0.));
+            buckets.len() - 1
+        });
+        let (vector, weight) = &mut buckets[id];
+        for i in 0..3 {
+            vector[i] += normal[i] * area;
+        }
+        *weight += area;
+        total += area;
+        faces.push((normal, area));
+    }
+    buckets.retain(|(v, _)| dot(*v, *v) > 1e-12);
+    buckets.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let threshold = angle.to_radians().sin();
+    let contact = 20_f64.to_radians().cos();
+    let mut candidates = Vec::new();
+    for (vector, area) in buckets.into_iter().take(12) {
+        let length = dot(vector, vector).sqrt();
+        let direction = vector.map(|v| v / length);
+        let (mut overhang, mut base) = (0., 0.);
+        for &(normal, weight) in &faces {
+            let cosine = dot(normal, direction);
+            if cosine > threshold {
+                overhang += weight;
+            }
+            if cosine > contact {
+                base += weight;
+            }
+        }
+        candidates.push(serde_json::json!({"normal":direction,"area":area,"overhangArea":overhang,"contactArea":base}));
+    }
+    Ok(serde_json::to_vec(
+        &serde_json::json!({"totalArea":total,"candidates":candidates}),
+    )?)
+}
+
+// Only inflate entries used by the reader. No paths are written to disk.
+// Each response record is name length, payload length, UTF-8 name, payload.
+fn unpack(input: &[u8], project: bool) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(Cursor::new(input))?;
+    let mut out = Vec::new();
+    for i in 0..archive.len() {
+        let file = archive.by_index(i)?;
+        let name = file.name();
+        let selected = if project {
+            name == "project.json" || name.starts_with("geo/")
+        } else {
+            name == "[Content_Types].xml"
+                || name == "_rels/.rels"
+                || name.to_ascii_lowercase().ends_with(".model")
+        };
+        if !selected || file.is_dir() {
+            continue;
+        }
+        let size = file.size();
+        if size > (1 << 31) || out.len() as u64 + size + name.len() as u64 + 8 > (1 << 31) {
+            return Err("Expanded archive exceeds 2 GiB".into());
+        }
+        out.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(size as u32).to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        let written = file.take(size + 1).read_to_end(&mut out)?;
+        if written as u64 != size {
+            return Err("Invalid archive entry size".into());
+        }
+    }
+    Ok(out)
+}
+
+// Return separate contiguous position and normal attributes for Three.js.
+fn read_stl(input: &[u8], scale: f64) -> Result<Vec<u8>> {
+    let count =
+        u32::from_le_bytes(input.get(80..84).ok_or("Missing STL header")?.try_into()?) as usize;
+    if count == 0 || count > 25_000_000 || input.len() != 84 + count * 50 {
+        return Err("Invalid binary STL length".into());
+    }
+    let mut attributes = vec![0; count * 72];
+    let (positions, normals) = attributes.split_at_mut(count * 36);
+    for (i, face) in input[84..].chunks_exact(50).enumerate() {
+        let [a, b, c] = [12, 24, 36].map(|offset| read_point(&face[offset..]).map(|n| n * scale));
+        let n = cross(sub(b, a), sub(c, a));
+        let len = dot(n, n).sqrt();
+        for (j, p) in [a, b, c].into_iter().enumerate() {
+            for k in 0..3 {
+                let val = p[k] as f32;
+                if !val.is_finite() {
+                    return Err("Invalid STL coordinate".into());
+                }
+                let normal = if len > 0. { (n[k] / len) as f32 } else { 0. };
+                let at = 36 * i + 12 * j + 4 * k;
+                positions[at..at + 4].copy_from_slice(&val.to_le_bytes());
+                normals[at..at + 4].copy_from_slice(&normal.to_le_bytes());
+            }
+        }
+    }
+    Ok(attributes)
+}
+
 pub fn process(mut input: &[u8]) -> Result<Vec<u8>> {
     let length = u32::from_le_bytes(take(&mut input, 4)?.try_into()?) as usize;
     let request: Request = serde_json::from_slice(take(&mut input, length)?)?;
     let scale = request.scale.unwrap_or(1.);
     if !scale.is_finite() || scale <= 0. {
         return Err("Invalid unit scale".into());
+    }
+    match request.operation.as_str() {
+        "unpack-project" => return unpack(input, true),
+        "unpack-3mf" => return unpack(input, false),
+        "read-stl" => return read_stl(input, scale),
+        _ => {}
     }
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, size) in request.files {
@@ -354,6 +478,9 @@ pub fn process(mut input: &[u8]) -> Result<Vec<u8>> {
         "zip" if meshes.is_empty() => {}
         "3mf" if !meshes.is_empty() => three_mf(&meshes, &mut zip)?,
         "stl" if meshes.len() == 1 => return stl(&meshes[0]),
+        "orient" if meshes.len() == 1 => {
+            return orientations(&meshes[0], request.angle.unwrap_or(45.))
+        }
         "inspect" if meshes.len() == 1 => return inspect(&meshes[0], request.angle.unwrap_or(45.)),
         _ => return Err("Invalid geometry operation".into()),
     }

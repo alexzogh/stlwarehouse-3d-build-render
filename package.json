@@ -1,9 +1,12 @@
 {
   "name": "stlwarehouse-build-render-frontend",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
+    "test": "node tools/run-unit-tests.mjs",
+    "test:engine": "cargo build --locked --manifest-path src-tauri/Cargo.toml --release --example engine-check && node tools/engine-test.mjs",
+    "test:desktop": "npm run build && cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol --example webview-check && node tools/desktop-test.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

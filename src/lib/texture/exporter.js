@@ -36,11 +36,14 @@ export function geometryToBinarySTL(geometry, matrix = null) {
     out[2] = az * x + bz * y + cz * z + tz;
   };
 
+  const mirrored = matrix && matrix.determinant() < 0;
   const p0 = [0, 0, 0], p1 = [0, 0, 0], p2 = [0, 0, 0];
   for (let t = 0; t < triCount; t++) {
     const ia = index ? index.getX(t * 3) : t * 3;
-    const ib = index ? index.getX(t * 3 + 1) : t * 3 + 1;
-    const ic = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+    const b = t*3 + (mirrored ? 2 : 1);
+    const c = t*3 + (mirrored ? 1 : 2);
+    const ib = index ? index.getX(b) : b;
+    const ic = index ? index.getX(c) : c;
 
     transform(pos.getX(ia), pos.getY(ia), pos.getZ(ia), p0);
     transform(pos.getX(ib), pos.getY(ib), pos.getZ(ib), p1);

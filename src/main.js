@@ -65,7 +65,7 @@ import { objectToOBJ, objectToPLY, exportedTriangleCount } from './lib/build/exp
 import { buildRaft, buildBrim, disposeRaftOrBrim } from './lib/build/raft.js';
 import { voxelRemesh } from './lib/build/voxel-remesh.js';
 import { autoRepairGeometry } from './lib/build/repair-pipeline.js';
-import { suggestOrientation } from './lib/build/auto-orient.js';
+import { suggestOrientation, planOrientation } from './lib/build/auto-orient.js';
 import { buildOverhangColoredGeometry, makeOverhangMaterial } from './lib/build/overhang-overlay.js';
 import { cappedSectionMesh } from './lib/build/section-cap.js';
 import { bakeWorldGeometry } from './lib/build/boolean-bake.js';
@@ -3258,13 +3258,16 @@ $('btn-voxel-remesh').addEventListener('click', () => {
 // Wire: Print — auto-orient (feature: auto-orient)
 // ---------------------------------------------------------------------------
 let orientSuggestion = null; // { quaternion, report }
-$('btn-orient-suggest').addEventListener('click', () => {
+$('btn-orient-suggest').addEventListener('click', async () => {
   const sel = viewer.selected;
   if (!sel) return setStatus($('orient-status'), 'Select an object first', true);
   try {
-    orientSuggestion = suggestOrientation(sel, {
+    orientSuggestion = null;
+    const result = await planOrientation(sel, {
       overhangDeg: parseFloat($('orient-overhang').value) || 45,
     });
+    if (viewer.selected !== sel) return;
+    orientSuggestion = {...result,source:sel};
     const r = orientSuggestion.report;
     const pct = (v) => `${Math.round((v || 0) * 100)}%`;
     const lines = [
@@ -3284,10 +3287,11 @@ $('btn-orient-suggest').addEventListener('click', () => {
 $('btn-orient-apply').addEventListener('click', () => {
   const sel = viewer.selected;
   if (!sel) return setStatus($('orient-status'), 'Select an object first', true);
-  if (!orientSuggestion) return setStatus($('orient-status'), 'Run Suggest first', true);
+  if (orientSuggestion?.source !== sel) return setStatus($('orient-status'), 'Run Suggest first', true);
   sceneManager.mutate(() => {
     sel.quaternion.premultiply(orientSuggestion.quaternion);
   }, 'Auto-orient');
+  orientSuggestion = null;
   setStatus($('orient-status'), 'Orientation applied — use Drop to bed to re-seat');
 });
 

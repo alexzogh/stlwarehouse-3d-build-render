@@ -184,12 +184,12 @@ export function installWorkflows(context, run, reveal) {
     <label>Plan<select id="plan"><option>Current orientation</option><option>Balanced</option><option>Fewest parts</option><option>Least overhang</option></select></label>
     <label>Cut order<select id="order"><option>xyz</option><option>yxz</option><option>zxy</option></select></label>
     <label>Hardware<select id="hardware"><option value="none">Plain</option><option value="dowel">4 mm pin</option><option value="magnet">6 × 3 mm magnet</option><option value="screw">3 mm screw</option></select></label>`);
-  action(cuts, 'Compare plans', () => {
-    const plans = cutAlternatives(selected(), icutBedSize(), number('profile-angle'));
+  action(cuts, 'Compare plans', async () => {
+    const plans = await cutAlternatives(selected(), icutBedSize(), number('profile-angle'));
     return Object.entries(plans).map(([name,p]) => name + ': ' + p.parts + ' grid cells, ' +
       p.seams + ' planes, ' + (100*p.risk).toFixed(1) + '% overhang before cutting').join('\n');
   });
-  action(cuts, 'Split to fit · keep original', () => {
+  action(cuts, 'Split to fit · keep original', async () => {
     const obj = selected();
     const type = $('hardware').value;
     const mm = bedMmPerUnit();
@@ -198,7 +198,7 @@ export function installWorkflows(context, run, reveal) {
     const bed = icutBedSize();
     let target = obj;
     if ($('plan').value !== 'Current orientation') {
-      const choice = cutAlternatives(obj, bed, number('profile-angle'))[$('plan').value];
+      const choice = (await cutAlternatives(obj, bed, number('profile-angle')))[$('plan').value];
       target = new THREE.Mesh(materialize(obj).applyQuaternion(choice.rotation), new THREE.MeshStandardMaterial());
       if (choice.parts === 1) {
         variant(obj,[target],'Oriented');

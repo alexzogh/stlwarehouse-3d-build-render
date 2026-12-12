@@ -1,3 +1,4 @@
+import { desktopEngine, runEngine } from '../engine.js';
 // Auto print orientation (feature: auto-orient).
 // Picks the best printing orientation for an object by scoring candidate
 // "face down" directions taken from the mesh's own (area-weighted, clustered)
@@ -90,6 +91,10 @@ function scoreOrientation(q, stats, options) {
     if (n.y < -sinT) overhangArea += area;
     if (n.y < -contactDot) contactArea += area;
   }
+  return scoreBounds(q,options,totalArea,overhangArea,contactArea);
+}
+
+function scoreBounds(q,options,totalArea,overhangArea,contactArea) {
   // Bounding box after rotation (8 corners of the world bbox).
   const box = options.box;
   const corners = [
@@ -136,12 +141,25 @@ export function suggestOrientation(object, options = {}) {
   const stats = worldFaceStats(object);
   if (!stats.count) throw new Error('Object has no meshes to orient');
 
+  const clusters = clusterNormals(stats, options.maxCandidates ?? 12);
+  const totalArea = stats.areas.reduce((s,a)=>s+a,0);
+  return rank(object,options,clusters,totalArea,stats);
+}
+
+export async function planOrientation(object,options={}) {
+  if (!desktopEngine()) return suggestOrientation(object,options);
+  const {bytes} = await runEngine('orient',{objects:[object],angle:options.overhangDeg ?? 45});
+  const {candidates,totalArea} = JSON.parse(new TextDecoder().decode(bytes));
+  for (const c of candidates) c.normal = new THREE.Vector3(...c.normal);
+  return rank(object,options,candidates,totalArea);
+}
+
+function rank(object,options,clusters,totalArea,stats) {
   object.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(object);
   const size = box.getSize(new THREE.Vector3());
   const maxDim = Math.max(size.x, size.y, size.z) || 1;
 
-  const clusters = clusterNormals(stats, options.maxCandidates ?? 12);
   const candidates = [];
   let bestQ = null;
   let bestScore = Infinity;
@@ -149,7 +167,8 @@ export function suggestOrientation(object, options = {}) {
   for (const c of clusters) {
     // Rotation mapping this face normal to straight down.
     q.setFromUnitVectors(c.normal, DOWN);
-    const s = scoreOrientation(q, stats, { ...options, box, maxDim });
+    const s = stats ? scoreOrientation(q, stats, { ...options, box, maxDim })
+      : scoreBounds(q,{box,maxDim},totalArea,c.overhangArea,c.contactArea);
     candidates.push({
       downNormal: c.normal.clone(),
       faceArea: c.area,
@@ -164,7 +183,7 @@ export function suggestOrientation(object, options = {}) {
     report: {
       candidates,
       best: candidates[0] || null,
-      totalArea: stats.areas.reduce((s, a) => s + a, 0),
+      totalArea,
     },
   };
 }

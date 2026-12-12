@@ -57,7 +57,7 @@ export function enginePacket(operation, { objects = [], files = {}, scale = 1, a
       color: objectColor?.(root), parts,
     });
   }
-  if (operation !== 'zip' && !header.objects.length) throw Error('No visible meshes');
+  if (['inspect','orient','stl','3mf'].includes(operation) && !header.objects.length) throw Error('No visible meshes');
   const metadata = new TextEncoder().encode(JSON.stringify(header));
   const packet = new Uint8Array(chunks.reduce((sum,chunk) => sum+chunk.length,4+metadata.length));
   new DataView(packet.buffer).setUint32(0,metadata.length,true);
@@ -72,10 +72,35 @@ export function enginePacket(operation, { objects = [], files = {}, scale = 1, a
 
 export async function runEngine(operation, options) {
   const { packet, ...counts } = enginePacket(operation, options);
-  const bytes = new Uint8Array(await invoke('run_engine',packet));
+  let bytes;
+  try { bytes = new Uint8Array(await invoke('run_engine',packet)); }
+  catch (error) { throw new Error(String(error)); }
   return { ...counts, bytes };
 }
 
 export async function nativeZip(files) {
   return (await runEngine('zip',{files})).bytes;
+}
+
+export async function extractArchive(kind, input) {
+  const {bytes} = await runEngine('unpack-'+kind,{files:{input}});
+  return unpackRecords(bytes);
+}
+
+export function unpackRecords(bytes) {
+  const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+  const decoder = new TextDecoder();
+  const files = Object.create(null);
+  let offset = 0;
+  while (offset < bytes.length) {
+    const nameLength = view.getUint32(offset,true);
+    const size = view.getUint32(offset+4,true);
+    offset += 8;
+    const name = decoder.decode(bytes.subarray(offset,offset+nameLength));
+    offset += nameLength;
+    if (name in files || offset+size > bytes.length) throw Error('Invalid archive record');
+    files[name] = bytes.subarray(offset,offset+size);
+    offset += size;
+  }
+  return files;
 }

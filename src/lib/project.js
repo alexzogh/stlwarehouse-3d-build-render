@@ -1,4 +1,4 @@
-import { desktopEngine, nativeZip } from './engine.js';
+import { desktopEngine, nativeZip, extractArchive } from './engine.js';
 // Project files (feature: .swh save/load + autosave): serialise the whole
 // scene — every top-level object's transform, visibility, per-object material
 // colour and mesh geometry — into a single ZIP package, and rebuild it.
@@ -39,13 +39,16 @@ export function encodeGeometryBin(geometry) {
   view.setUint32(0, vertexCount, true);
   view.setUint32(4, indexCount, true);
   const positions = new Float32Array(bytes.buffer, 8, vertexCount * 3);
-  for (let i = 0; i < vertexCount; i++) {
+  if (!pos.isInterleavedBufferAttribute && !pos.normalized && pos.itemSize === 3) {
+    positions.set(pos.array);
+  } else for (let i = 0; i < vertexCount; i++) {
     positions[3*i] = pos.getX(i);
     positions[3*i+1] = pos.getY(i);
     positions[3*i+2] = pos.getZ(i);
   }
   const indices = new Uint32Array(bytes.buffer, 8 + positions.byteLength, indexCount);
-  for (let i = 0; i < indexCount; i++) indices[i] = index ? index.getX(i) : i;
+  if (index) indices.set(index.array);
+  else for (let i = 0; i < indexCount; i++) indices[i] = i;
   return bytes;
 }
 
@@ -194,6 +197,15 @@ export function parseProjectZip(bytes) {
     if (expanded > 2 ** 31) throw Error('Expanded project exceeds 2 GiB');
     return true;
   } });
+  return parseProjectFiles(files);
+}
+
+export async function readProject(bytes) {
+  if (!desktopEngine()) return parseProjectZip(bytes);
+  return parseProjectFiles(await extractArchive('project',bytes));
+}
+
+function parseProjectFiles(files) {
   const json = files['project.json'];
   if (!json) throw new Error('Not a valid .swh project (missing project.json)');
   const meta = JSON.parse(strFromU8(json));
@@ -283,7 +295,7 @@ export function objectsFromProject({ meta, bins }) {
 // Load a .swh ZIP into the viewer (replacing the current scene). Returns the
 // number of objects loaded. options: { fit = true } to frame the camera.
 export function loadProjectIntoViewer(viewer, bytes, options = {}) {
-  const parsed = parseProjectZip(bytes);
+  const parsed = options.parsed ?? parseProjectZip(bytes);
   const groups = objectsFromProject(parsed);
 
   // Validate all objects before replacing the document.

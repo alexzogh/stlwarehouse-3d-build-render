@@ -225,12 +225,18 @@ function buildGeometry(objData, ctx, withColors) {
 // Main entry point
 // ---------------------------------------------------------------------------
 // Returns { object: THREE.Group, hasColors: boolean }.
-export function parseThreeMF(data) {
+export function parseThreeMF(data, extracted) {
   const bytes = toUint8(data);
 
   let files;
   try {
-    files = unzipSync(bytes);
+    let size = 0;
+    files = extracted ?? unzipSync(bytes,{filter:entry=>{
+      if (!/\.model$/i.test(entry.name) && !['[Content_Types].xml','_rels/.rels'].includes(entry.name)) return false;
+      size += entry.originalSize;
+      if (size > 2**31) throw Error('Expanded archive exceeds 2 GiB');
+      return true;
+    }});
   } catch (e) {
     throw new Error(`3MF: not a valid ZIP container (${e.message})`);
   }

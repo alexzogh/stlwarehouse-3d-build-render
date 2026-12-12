@@ -57,7 +57,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
           return;
         }
         const data = await read('projects', card.id);
-        sceneManager.mutate(() => restoreProject(data), 'Open library scene');
+        await restoreProject(data, 'Open library scene');
         activateSection('build');
       });
       const star = document.createElement('button');

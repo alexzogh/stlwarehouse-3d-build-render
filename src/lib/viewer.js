@@ -1,3 +1,4 @@
+import { desktopEngine, runEngine, extractArchive } from './engine.js';
 import * as THREE from 'three';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -466,8 +467,21 @@ export class Viewer {
     if (!type) throw new Error(`Unsupported file type: ${filename}`);
 
     if (type === 'STL') {
+      const buffer = toArrayBuffer(data);
+      // Preserve STLLoader's ASCII and Magics embedded colour support.
+      if (desktopEngine() && buffer.byteLength >= 84 &&
+          84 + 50 * new DataView(buffer).getUint32(80,true) === buffer.byteLength &&
+          !new TextDecoder().decode(new Uint8Array(buffer,0,80)).includes('COLOR=')) {
+        const {bytes} = await runEngine('read-stl',{files:{input:new Uint8Array(buffer)},scale:this.importScale});
+        const geometry = new THREE.BufferGeometry();
+        const values = new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
+        const split = values.length/2;
+        geometry.setAttribute('position',new THREE.BufferAttribute(values.subarray(0,split),3));
+        geometry.setAttribute('normal',new THREE.BufferAttribute(values.subarray(split),3));
+        return {type, object:new THREE.Mesh(geometry,new THREE.MeshStandardMaterial())};
+      }
       const loader = new STLLoader();
-      const geometry = loader.parse(data);
+      const geometry = loader.parse(buffer);
       geometry.scale(this.importScale, this.importScale, this.importScale);
       geometry.computeVertexNormals();
       return { type, object: new THREE.Mesh(geometry, new THREE.MeshStandardMaterial()) };
@@ -497,7 +511,8 @@ export class Viewer {
       // 3MF is a ZIP+XML container; parse it ourselves (see threemf.js).
       // Authored colors are baked into vertex colors and the parser stores
       // the shared material in userData.origMaterial for "Original" mode.
-      const result = parseThreeMF(data);
+      const files = desktopEngine() ? await extractArchive('3mf',new Uint8Array(toArrayBuffer(data))) : null;
+      const result = parseThreeMF(data,files);
       return { type, object: result.object };
     }
     throw new Error(`Unknown type ${type}`);

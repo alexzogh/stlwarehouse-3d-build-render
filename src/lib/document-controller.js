@@ -1,4 +1,4 @@
-import { compressProject, loadProjectIntoViewer } from './project.js';
+import { compressProject, loadProjectIntoViewer, readProject } from './project.js';
 import {
   pickProjectFile, readModelBytes, saveAutosave, loadAutosave, hasAutosave,
 } from './tauri.js';
@@ -32,8 +32,10 @@ export function installDocumentController({
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
     return compressProject(viewer, { mmPerUnit: bedMmPerUnit(), settings, thumbnail: canvas.toDataURL('image/webp') });
   }
-  function restoreProject(bytes) {
-    return loadProjectIntoViewer(viewer, bytes, { restore(meta) {
+  async function restoreProject(bytes, label) {
+    const parsed = await readProject(bytes);
+    if (!label && (viewer.getObjects().length || revision)) return;
+    const apply = () => loadProjectIntoViewer(viewer, bytes, { parsed, restore(meta) {
       for (const el of projectFields()) {
         const value = meta.settings?.[el.id];
         if (value == null) continue;
@@ -45,6 +47,7 @@ export function installDocumentController({
       refreshBed();
       refreshAll().catch(console.error);
     } });
+    return label ? sceneManager.mutate(apply,label) : apply();
   }
   document.addEventListener('change', event => {
     if (projectFields().includes(event.target)) markEdited();
@@ -77,7 +80,7 @@ export function installDocumentController({
           if (!file) return;
           try {
             const bytes = new Uint8Array(await file.arrayBuffer());
-            sceneManager.mutate(() => restoreProject(bytes), 'Open project');
+            await restoreProject(bytes, 'Open project');
             projectDirty = false;
             setStatus($('project-status'), 'Opened ' + file.name);
           } catch (error) { setStatus($('project-status'), error.message, true); }
@@ -89,7 +92,7 @@ export function installDocumentController({
       if (!path) return;
       setStatus($('project-status'), 'Opening…');
       const bytes = await readModelBytes(path);
-      sceneManager.mutate(() => { restoreProject(bytes); });
+      await restoreProject(bytes, 'Open project');
       projectDirty = false;
       setStatus($('project-status'), `Opened: ${baseName(path)} (${sceneManager.list().length} objects)`);
     } catch (e) {
@@ -125,7 +128,8 @@ export function installDocumentController({
         try {
           const bytes = await loadAutosave(previous);
           if (viewer.getObjects().length || revision) return;
-          const n = restoreProject(bytes);
+          const n = await restoreProject(bytes);
+          if (!n) return;
           refreshObjectList();
           const source = previous ? 'previous recovery copy' : 'autosave';
           setStatus($('project-status'), 'Restored ' + source + ' (' + n + ' objects)');

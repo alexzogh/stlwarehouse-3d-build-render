@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { suggestOrientation } from './build/auto-orient.js';
+import { planOrientation } from './build/auto-orient.js';
 import { bakeWorldGeometry } from './build/boolean-bake.js';
 import { applySteps } from './modifiers.js';
 import { planBedFitCuts, performSequentialCut } from './build/intelligent-cut.js';
@@ -46,8 +46,8 @@ export async function vectorArtwork(file, width, depth) {
 
 // Rank orientations using the actual build envelope. Counts assume rectangular
 // grid cuts. A sparse or concave mesh can occupy fewer cells.
-export function cutAlternatives(source, profile, overhangDeg) {
-  const { report } = suggestOrientation(source, { overhangDeg });
+export async function cutAlternatives(source, profile, overhangDeg) {
+  const { report } = await planOrientation(source, { overhangDeg });
   const down = new THREE.Vector3(0,-1,0);
   const geometry = materialize(source);
   const probe = new THREE.Mesh(geometry);

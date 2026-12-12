@@ -1,6 +1,6 @@
 [package]
 name = "stlwarehouse-build-render"
-version = "0.1.1"
+version = "0.2.0"
 description = "STLWarehouse Studio — From downloaded model to finished print."
 edition = "2021"
 authors = ["Rebuild"]
@@ -34,3 +34,7 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# Keep dependency size optimizations while optimizing native geometry loops for throughput.
+[profile.release.package.stlwarehouse-build-render]
+opt-level = 3

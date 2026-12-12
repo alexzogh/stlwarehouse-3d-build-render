@@ -21,9 +21,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: npm run test:engine
-      - run: npm run test:desktop
+      - run: cargo test --lib --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - run: cargo build --examples --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - run: node tools/engine-test.mjs --debug
+      - run: node tools/solid-test.mjs --debug
+        env:
+          TEST_SDF: "1"
+      - run: node tools/desktop-test.mjs
       - run: npm run tauri -- build
       - name: Verify legacy MSI upgrade, association and removal, then NSIS install and removal
         run: ./tools/installer-test.ps1

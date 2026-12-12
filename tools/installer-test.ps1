@@ -8,8 +8,14 @@ function Invoke-StudioSetup([string]$File, [string]$Arguments) {
     if ($process.ExitCode -notin @(0,3010)) { throw "$File returned $($process.ExitCode)" }
 }
 function Get-StudioInstall {
-    Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-        Where-Object DisplayName -like 'STLWarehouse*'
+    foreach ($root in @('HKLM:\Software','HKLM:\Software\WOW6432Node','HKCU:\Software')) {
+        $key = "$root\Microsoft\Windows\CurrentVersion\Uninstall"
+        # A new runner has no per-user uninstall branch until the first install.
+        if (Test-Path -LiteralPath $key) {
+            Get-ChildItem -LiteralPath $key | Where-Object { $_.GetValue('DisplayName') -like 'STLWarehouse*' } |
+                ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath }
+        }
+    }
 }
 function Assert-StudioVersion([string]$Version) {
     $found = @(Get-StudioInstall)

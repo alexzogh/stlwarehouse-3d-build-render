@@ -11,7 +11,7 @@ const folder = await mkdtemp(join(tmpdir(),'studio-webview-'));
 try {
   const profile = process.argv.includes('--release') ? 'release' : 'debug';
   execFileSync('src-tauri/target/'+profile+'/examples/webview-check.exe',[],{
-    windowsHide:true, stdio:'inherit', timeout:180000,
+    windowsHide:true, stdio:'inherit', timeout:profile === 'debug' ? 480000 : 180000,
     env:{...process.env, WEBVIEW2_USER_DATA_FOLDER:folder, STUDIO_TEST_DIR:folder}
   });
   const project = parseProjectZip(new Uint8Array(await readFile(join(folder,'project.swh'))));

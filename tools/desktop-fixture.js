@@ -3,7 +3,8 @@
   const send = ipc.invoke.bind(ipc);
   const folder = __OUTPUT_DIRECTORY__;
   const wait = async predicate => {
-    for (let i=0;i<800;i++) {
+    // Native debug builds can spend over a minute on a million-triangle save.
+    for (let i=0;i<2400;i++) {
       if (predicate()) return;
       await new Promise(resolve=>setTimeout(resolve,50));
     }
@@ -11,6 +12,9 @@
   };
   try {
     await wait(()=>window.__psv);
+    // Only explicit saves belong in this isolated host. Its temporary profile
+    // has no checkpoint_bytes handler. studio-browser-test exercises autosave.
+    document.getElementById('autosave-enabled').checked = false;
     const {viewer, THREE,texture} = window.__psv;
     const status=id=>document.getElementById(id).textContent;
     if (typeof ipc.transformCallback!=='function') throw Error('Desktop engine unavailable');

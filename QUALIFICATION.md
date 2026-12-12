@@ -72,6 +72,7 @@ The local MSI and NSIS files are independent builds. Their SHA-256 manifest is i
 2. Exercise interactive setup cancellation, non-admin or denied installation, launching associated projects and the upgrade path from an older NSIS installation on clean Windows clients.
 3. Reproduce or isolate the Cura crash. Validate the direct handoff buttons with several painted, nested and large customer assets. Confirm bed placement and map materials in each target slicer.
 4. Validate joint clearances, wall thickness and drainage with physical test prints. Run minimum-spec hardware tests for total memory, responsiveness, prolonged rendering and full application recovery after interruption.
+5. Document the release history. Add a CHANGELOG covering 0.1.0 through 0.2.1, including the product rename and a note on `.swh` project compatibility.
 
 See [the next 20 improvements](ROADMAP.md) for proposed product work.
 

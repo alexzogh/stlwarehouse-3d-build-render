@@ -89,7 +89,7 @@ export function analyzeObject(object, options = {}) {
   const volCm3 = Math.abs(volU3) * Math.pow(mm, 3) / 1000;
   const areaCm2 = surfaceArea(worldGeo) * Math.pow(mm, 2) / 100;
   const massG = volCm3 * PLA_DENSITY;
-  const filamentM = (volCm3 * 10) / FILAMENT_AREA_MM2 / 1000 * 1000; // cm³→mm³ / mm² /1000
+  const filamentM = volCm3 / FILAMENT_AREA_MM2; // cm³ to mm³ and mm to m cancel
   const hours = volCm3 / EFFECTIVE_CM3_PER_HOUR;
 
   // Bed fit (world-space footprint vs bed half-extents in scene units).

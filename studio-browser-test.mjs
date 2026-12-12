@@ -53,6 +53,7 @@ try {
   }
   await page.click('[data-section="print"]');
   assert.match(await tool('Prepare for printing'), /Fits this build volume/);
+  assert.match(await tool('Compare plans'), /Fewest parts/);
   assert.match(await tool('Map wall thickness'), /30.000 to 100.000/);
   await page.click('[data-section="build"]');
   await tool('Add step');
@@ -75,7 +76,7 @@ try {
   assert.match(await tool('Create listing ZIP'), /Saved/);
   const files = unzipSync(await download('studio-v1.zip'));
   assert.ok(files['print/part-1.stl'].length > 84);
-  assert.ok(files['images/iso.png'].length > 5000);
+  for (const name of ['iso','assembly','dimensions']) assert.ok(files['images/' + name + '.png'].length > 5000);
   assert.ok(files['print/assembly.3mf'].length > 100);
   assert.equal(new TextDecoder().decode(files['LICENSE.txt']), 'Test license');
   const paint = await page.evaluate(async data => {

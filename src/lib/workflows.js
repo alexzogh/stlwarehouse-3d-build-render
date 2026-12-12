@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { analyzeObject } from './build/printability.js';
 import { planBedFitCuts } from './build/intelligent-cut.js';
-import { modifiers, evaluateStack, segment, vectorArtwork } from './operations.js';
+import { modifiers, evaluateStack, segment, vectorArtwork, cutAlternatives, materialize } from './operations.js';
 import { inspect, paintMask, filamentParts } from './inspection.js';
 import { build3MF } from './threemf-export.js';
 
@@ -128,7 +128,11 @@ export function installWorkflows(context, run, reveal) {
     const pieces = Object.values(plan.ratio).map(x => Math.max(1,Math.ceil(x)));
     return [source.name || 'Selected model', 'Bed ' + [profile.bedW,profile.bedH,profile.bedD].join(' × ') + ' mm (XYZ)',
       plan.fits ? 'Fits this build volume' : 'Split grid XYZ: ' + pieces.join(' × '),
-      r.supportPct.toFixed(1) + '% overhang · ' + r.tris + ' triangles',
+      r.supportPct.toFixed(1) + '% estimated best overhang · ' + r.tris + ' triangles',
+      (r.volCm3 * number('profile-density')).toFixed(1) + ' g solid · $' +
+        (r.volCm3 * number('profile-density') * number('profile-cost') / 1000).toFixed(2),
+      number('profile-wall') < 2 * number('profile-nozzle') ? 'Wall threshold below two nozzle widths' : 'Wall threshold allows two nozzle widths',
+      Math.ceil(r.dims.h / number('profile-layer')) + ' layers at current height',
       ...r.warnings, ...r.issues, r.edges.boundary ? 'Repair before cutting' : 'Inspect wall thickness before export'].join('\n');
   }).classList.add('btn-primary');
   action(prep, 'Review orientation', () => reveal('btn-orient-suggest'));
@@ -138,7 +142,12 @@ export function installWorkflows(context, run, reveal) {
     <label>Minimum wall (mm)<input id="profile-wall" type="number" value="1.2" min="0.01" step="any"></label>
     <label>Support angle (°)<input id="profile-angle" type="number" value="45" min="1" max="89"></label>
     <label>Clearance (mm)<input id="profile-clearance" type="number" value="0.2" min="0" step="any"></label>
-    <label>Material<input id="profile-material" value="PLA"></label>`);
+    <label>Nozzle (mm)<input id="profile-nozzle" type="number" min="0.01" step="any" value="0.4"></label>
+    <label>Layer (mm)<input id="profile-layer" type="number" min="0.01" step="any" value="0.2"></label>
+    <label>Density (g/cm³)<input id="profile-density" type="number" min="0.01" step="any" value="1.24"></label>
+    <label>Cost ($/kg)<input id="profile-cost" type="number" min="0" step="any" value="20"></label>
+    <label>Measured cube (mm)<input id="profile-measured" type="number" min="1" step="any" value="20"></label>
+    <label>Material<input id="profile-material"  value="PLA"></label>`);
   action(profile, 'Set build volume', () => reveal('bed-width'));
   action(profile, 'Save profile', () => {
     localStorage.setItem('studio.printer', JSON.stringify([...document.querySelectorAll('[id^="profile-"],#bed-preset,#bed-enabled,#bed-width,#bed-depth,#icut-bed-h,#icut-bed-w,#icut-bed-d')].map(el => [el.id, el.type === 'checkbox' ? el.checked : el.value])));
@@ -155,17 +164,45 @@ export function installWorkflows(context, run, reveal) {
       el.dispatchEvent(new Event('input'));
     }
   });
+  action(profile, 'Create 20 mm calibration cube', () => {
+    const side = 20 / bedMmPerUnit();
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(side,side,side), new THREE.MeshStandardMaterial());
+    cube.position.y = side/2;
+    sceneManager.mutate(() => viewer.addObject(cube, 'Calibration cube', { normalize:false, fit:true }), 'Calibration cube');
+  });
+  action(profile,'Compensate selected copy', () => {
+    const obj = selected();
+    const scale = 20 / number('profile-measured');
+    variant(obj,[evaluateStack(obj,[{type:'Resize (%)',value:scale*100,enabled:true}],bedMmPerUnit())],'Calibrated');
+    return 'Scaled to ' + (scale*100).toFixed(3) + '% from measured cube';
+  });
   const cuts = section(['print'], 'Multi-axis segmentation');
   cuts.insertAdjacentHTML('beforeend', `
+    <label>Plan<select id="plan"><option>Current orientation</option><option>Balanced</option><option>Fewest parts</option><option>Least overhang</option></select></label>
     <label>Cut order<select id="order"><option>xyz</option><option>yxz</option><option>zxy</option></select></label>
     <label>Hardware<select id="hardware"><option value="none">Plain</option><option value="dowel">4 mm pin</option><option value="magnet">6 × 3 mm magnet</option><option value="screw">3 mm screw</option></select></label>`);
+  action(cuts, 'Compare plans', () => {
+    const plans = cutAlternatives(selected(), icutBedSize(), number('profile-angle'));
+    return Object.entries(plans).map(([name,p]) => name + ': ' + p.parts + ' grid cells, ' +
+      p.seams + ' planes, ' + (100*p.risk).toFixed(1) + '% overhang before cutting').join('\n');
+  });
   action(cuts, 'Split to fit · keep original', () => {
     const obj = selected();
     const type = $('hardware').value;
     const mm = bedMmPerUnit();
     const connector = { type, size: ({ dowel:4, magnet:6, screw:3 }[type] || 1) / mm,
       depth: 6 / mm, clearance: number('profile-clearance') / mm };
-    const parts = segment(obj, icutBedSize(), connector, $('order').value);
+    const bed = icutBedSize();
+    let target = obj;
+    if ($('plan').value !== 'Current orientation') {
+      const choice = cutAlternatives(obj, bed, number('profile-angle'))[$('plan').value];
+      target = new THREE.Mesh(materialize(obj).applyQuaternion(choice.rotation), new THREE.MeshStandardMaterial());
+      if (choice.parts === 1) {
+        variant(obj,[target],'Oriented');
+        return 'Fits after rotation without a cut';
+      }
+    }
+    const parts = segment(target, bed, connector, $('order').value);
     variant(obj, parts, 'Segment');
     return parts.length + ' pieces. Check seams, connector clearance and fit before printing.';
   });

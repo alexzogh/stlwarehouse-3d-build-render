@@ -68,6 +68,7 @@ import { volumeAndCentroid, surfaceArea, analyzeObject, renderReport } from '../
   }));
   if (Math.abs(report.dims.w - 10) > 0.01) throw new Error('analyzeObject dims wrong (expect 10mm)');
   // 1x1x1 unit box at 10mm/unit = 1000 mm³ = 1 cm³.
+  if (Math.abs(report.filamentM - 0.416) > 0.001) throw new Error('Expected 0.416 m for 1 cm³ of 1.75 mm filament');
   if (Math.abs(report.volCm3 - 1) > 0.01) throw new Error(`analyzeObject volume wrong (expect 1 cm³, got ${report.volCm3})`);
   if (!report.fit.fits) throw new Error('box should fit on 220mm bed');
   const md = renderReport(report, { mmPerUnit: 10 });

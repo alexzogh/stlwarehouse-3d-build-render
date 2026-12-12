@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { suggestOrientation } from './build/auto-orient.js';
 import { bakeWorldGeometry } from './build/boolean-bake.js';
 import { hollowGeometry } from './build/hollow.js';
 import { autoRepairGeometry } from './build/repair-pipeline.js';
@@ -98,4 +99,38 @@ export async function vectorArtwork(file, width, depth) {
   if (!Number.isFinite(scale)) throw Error('Artwork has zero width');
   g.scale(scale, scale, 1).rotateX(Math.PI).center();
   return new THREE.Mesh(g, new THREE.MeshStandardMaterial());
+}
+
+// Rank orientations using the actual build envelope. Counts assume rectangular
+// grid cuts. A sparse or concave mesh can occupy fewer cells.
+export function cutAlternatives(source, profile, overhangDeg) {
+  const { report } = suggestOrientation(source, { overhangDeg });
+  const down = new THREE.Vector3(0,-1,0);
+  const geometry = materialize(source);
+  const probe = new THREE.Mesh(geometry);
+  const alternatives = [];
+  for (const candidate of report.candidates.slice(0, 8)) {
+    for (const yaw of [0,Math.PI/2]) {
+      const rotation = new THREE.Quaternion().setFromUnitVectors(candidate.downNormal, down);
+      rotation.premultiply(new THREE.Quaternion().setFromAxisAngle(down, yaw));
+      probe.quaternion.copy(rotation);
+      const plan = planBedFitCuts(probe, profile);
+      const [x,y,z] = Object.values(plan.ratio).map(r => Math.max(1, Math.ceil(r - 1e-9)));
+      const parts = x*y*z;
+      const seams = x+y+z-3;
+      const risk = candidate.overhangFrac;
+      const score = Math.log2(parts) + seams * 0.15 + candidate.score * 2;
+      alternatives.push({rotation,parts,seams,risk,score});
+    }
+  }
+  probe.material.dispose();
+  geometry.dispose();
+  function best(cost) {
+    return alternatives.reduce((a,b) => cost(a) <= cost(b) ? a : b);
+  }
+  return {
+    'Balanced': best(p => p.score),
+    'Fewest parts': best(p => p.parts + p.risk),
+    'Least overhang': best(p => p.risk + p.parts * 1e-6),
+  };
 }

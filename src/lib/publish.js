@@ -6,6 +6,7 @@ import { objectToBinarySTL } from './texture/exporter.js';
 import { uint8ArrayToBase64 } from './tauri.js';
 import { computeExplodeOffsets } from './build/explode.js';
 import { render360Video } from './export.js';
+import { LightingManager } from './lighting.js';
 import { Viewer } from './viewer.js';
 
 const $ = id => document.getElementById(id);
@@ -40,22 +41,25 @@ async function withStudio(viewer, objects, fn) {
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-4000px;width:1200px;height:1200px';
   document.body.append(host);
-  let stage;
+  let stage, lights;
   try {
     stage = new Viewer(host);
     stage.init();
     stage.renderer.setPixelRatio(1);
     stage.renderer.setAnimationLoop(null);
     stage.scene.background = viewer.scene.background?.isColor ? viewer.scene.background.clone() : new THREE.Color('#e7e8eb');
-    stage.scene.add(new THREE.HemisphereLight(0xffffff, 0xb6bdcf, 1.5));
-    const key = new THREE.DirectionalLight(0xffffff, 2.2);
-    key.position.set(3,5,4);
-    stage.scene.add(key);
+    lights = new LightingManager(stage.renderer,stage.scene);
+    lights.setIntensity(Number($('envmap-intensity').value));
+    lights.setOrientation(Number($('lighting-orientation').value) * Math.PI / 180);
+    await lights.setPreset($('lighting-preset').value);
+    stage.setToneMapping($('tone-mapping').value);
+    stage.setExposure(Number($('exposure').value));
     for (const obj of objects) stage.addObject(copyModel(obj), obj.name, { select:false, normalize:false });
     stage.fitCamera();
     stage.setViewPreset('iso');
     return await fn(stage);
   } finally {
+    lights?.dispose();
     stage?.dispose();
     host.remove();
   }
@@ -70,6 +74,14 @@ async function pathTrace(stage, samples, signal) {
     tracer.fadeDuration = 0;
     tracer.tiles.set(3,3);
     stage.scene.environment = null;
+    const box = stage.modelBBox;
+    const light = new THREE.RectAreaLight(0xfff6ef, 4);
+    const radius = box.getSize(new THREE.Vector3()).length() || 1;
+    const center = box.getCenter(new THREE.Vector3());
+    light.width = light.height = radius;
+    light.position.set(-1,1,1).multiplyScalar(radius).add(center);
+    light.lookAt(center);
+    stage.scene.add(light);
     stage.renderer.setSize(1200,1200,false);
     tracer.setScene(stage.scene,stage.camera);
     while (tracer.samples < samples) {
@@ -86,6 +98,38 @@ async function pathTrace(stage, samples, signal) {
     // renderer owns a dedicated WebGL context, including all its targets.
     stage.renderer.forceContextLoss();
   }
+}
+
+async function annotatedPhoto(stage, parts, mm) {
+  const png = await photo(stage, 'iso');
+  const image = await createImageBitmap(new Blob([png],{type:'image/png'}));
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image,0,0);
+  image.close();
+  function badge(text,x,y) {
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const width = ctx.measureText(text).width + 32;
+    ctx.fillStyle = '#12233f';
+    ctx.fillRect(x-width/2,y-26,width,52);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text,x,y);
+  }
+  if (parts) {
+    parts.forEach((part,i) => {
+      const point = new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3()).project(stage.camera);
+      badge(String(i+1),(point.x+1)*canvas.width/2,(1-point.y)*canvas.height/2);
+    });
+  } else {
+    const size = stage.modelBBox.getSize(new THREE.Vector3()).multiplyScalar(mm);
+    badge('W × D × H   ' + [size.x,size.z,size.y].map(n => n.toFixed(2)).join(' × ') + ' mm',canvas.width/2,canvas.height-70);
+  }
+  const blob = await new Promise(resolve => canvas.toBlob(resolve));
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
 async function photo(stage, view) {
@@ -118,6 +162,7 @@ async function packageScene(stage, objects, mm, video, signal) {
     $('studio-message').textContent = 'Photographing ' + view;
     files['images/' + view + '.png'] = await photo(stage,view);
   }
+  files['images/dimensions.png'] = await annotatedPhoto(stage,null,mm);
   if (video) files['images/turntable.mp4'] = await render360Video(stage,{
     duration:4, fps:24, width:960, height:960,
     onProgress(p) {
@@ -127,7 +172,7 @@ async function packageScene(stage, objects, mm, video, signal) {
   });
   for (const [part, offset] of computeExplodeOffsets(parts,0.55)) part.position.add(offset);
   stage.modelBBox.setFromObject(stage.model);
-  files['images/assembly.png'] = await photo(stage,'iso');
+  files['images/assembly.png'] = await annotatedPhoto(stage,parts,mm);
   if (signal.aborted) throw Error('Publishing cancelled');
   return compress(files);
 }

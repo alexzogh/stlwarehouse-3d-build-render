@@ -9,7 +9,7 @@ import { makeBrush } from './csg-brush.js';
 import { applyDisplacement } from '../texture/displacement.js';
 import { subdivideGeometry } from '../texture/subdivision.js';
 import { sampleHeightmap } from '../texture/heightmap.js';
-import { averageEdgeLength } from './meshops.js';
+import { averageEdgeLength, repairMesh } from './meshops.js';
 
 export function lithophaneFromImage(imageData, options = {}) {
   // Accept a real ImageData (width/height — what canvas.getImageData returns)
@@ -179,6 +179,11 @@ export function lithophaneOnSurface(geometry, imageData, options = {}) {
   const heightmap = lithophaneReliefHeightmap(imageData, !!options.invert);
 
   let geo = geometry.clone();
+  // Weld the triangle soup into a watertight mesh with shared, smooth normals
+  // before displacing. Imported STL/OBJ are unshared per-triangle vertices;
+  // displacing them tears the surface into jagged scars (same fix as the
+  // texture engine). Welding first makes the relief continuous.
+  repairMesh(geo);
   geo.computeBoundingBox();
   const diag = geo.boundingBox.getSize(new THREE.Vector3()).length() || 1;
 

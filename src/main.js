@@ -1938,7 +1938,7 @@ $('btn-build-litho').addEventListener('click', () => {
       invert: $('litho-invert').checked,
       keychainHole: $('litho-keychain').checked,
       keychainHoleRadius: parseFloat($('litho-keychain-r').value) || 2,
-      resolution: parseInt($('litho-res').value, 10) || 128,
+      resolution: parseInt($('litho-res').value, 10) || 256,
     });
     sceneManager.mutate(() => {
       viewer.addObject(mesh, 'Lithophane');

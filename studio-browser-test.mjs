@@ -222,6 +222,22 @@ try {
   assert.equal(await desktop.$$eval('.library-card', els => els.length),2);
   assert.match(await desktop.$eval('#studio-message', el => el.textContent),/1 duplicates/);
   console.log('Verified folder indexing, duplicate detection, batch isolation, retry and resume with simulated desktop file I/O');
+  const recovery = await browser.newPage();
+  recovery.on('pageerror',error=>errors.push(error.message));
+  await recovery.evaluateOnNewDocument(data=>{
+    window.__TAURI_INTERNALS__ = {
+      async invoke(command,args) {
+        if (command==='list_presets') return [];
+        if (command==='has_autosave') return true;
+        if (command==='recovery_bytes') return Uint8Array.from(args.previous ? data : [1,2,3]).buffer;
+        return null;
+      }
+    };
+  },Array.from(await download('project.swh')));
+  await recovery.goto(process.env.STUDIO_URL || 'http://localhost:4174');
+  await recovery.waitForFunction(()=>document.getElementById('project-status').textContent.includes('previous recovery copy'));
+  assert.equal(await recovery.evaluate(()=>window.__psv.viewer.getObjects().at(-1).children[0].position.x),37);
+  console.log('Verified fallback after a corrupt autosave');
   assert.deepEqual(errors, []);
   console.log('Passed 800x600 workspaces, STL dimensions and local library round trip');
 } finally {

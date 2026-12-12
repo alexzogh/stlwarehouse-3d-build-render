@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { enginePacket } from '../src/lib/engine.js';
+import { enginePacket, unpackRecords } from '../src/lib/engine.js';
 import { packageOptions, build3MF } from '../src/lib/threemf-export.js';
 import { collectProject, projectFiles, parseProjectZip, objectsFromProject } from '../src/lib/project.js';
 import { analyzeObject, nativeReport } from '../src/lib/build/printability.js';
@@ -24,6 +24,13 @@ function run(op, options) {
   console.log(op,triangleCount,'triangles, Rust',ms,'ms, with packing, process and disk',Math.round(performance.now()-start),'ms');
   return bytes;
 }
+function rejects(packet, expected) {
+  const input = join(dir,'invalid');
+  writeFileSync(input,packet);
+  assert.throws(()=>execFileSync(cli,[input,join(dir,'invalid.out')],{stdio:'pipe'}),
+    error=>error.status!==0 && expected.test(error.stderr.toString()));
+}
+
 function inspect(root) {
   const options = {mmPerUnit:2,overhangDeg:50};
   const result = nativeReport(root,options,JSON.parse(run('inspect',{objects:[root],angle:50})));
@@ -45,18 +52,38 @@ try {
   child.geometry.setAttribute('color',new T.BufferAttribute(paint,3));
   const objects = [root];
   inspect(root);
+  const orientations = JSON.parse(run('orient',{objects,angle:45}));
+  assert.equal(orientations.totalArea,16400);
+  assert.equal(orientations.candidates.length,6);
+  assert.equal(orientations.candidates[0].contactArea,4000);
+  assert.equal(orientations.candidates[0].overhangArea,4000);
   const stl = run('stl',{objects,scale:2});
+  const packet = enginePacket('inspect',{objects}).packet;
+  rejects(packet.subarray(0,packet.length-1),/Truncated/);
+  const broken = Buffer.from(stl);
+  broken.writeFloatLE(Infinity,96);
+  rejects(enginePacket('read-stl',{files:{input:broken}}).packet,/Invalid STL coordinate/);
+  rejects(enginePacket('unpack-project',{files:{input:stl}}).packet,/archive|zip/i);
+  rejects(enginePacket('stl',{objects,scale:-1}).packet,/Invalid unit scale/);
   const geo = new STLLoader().parse(stl.buffer.slice(stl.byteOffset,stl.byteOffset+stl.length));
   geo.computeBoundingBox();
   assert.deepEqual(geo.boundingBox.getSize(new T.Vector3()).toArray(),[200,80,60]);
   const files = projectFiles(collectProject({getObjects:()=>objects},{mmPerUnit:10}));
-  const project = parseProjectZip(run('zip',{files}));
+  const zipped = new Uint8Array(run('zip',{files}));
+  const inflated = unpackRecords(new Uint8Array(run('unpack-project',{files:{input:zipped}})));
+  for (const [name,value] of Object.entries(files)) assert.deepEqual(inflated[name],value);
+  const project = parseProjectZip(zipped);
+  const attributes = new Float32Array(new Uint8Array(run('read-stl',{files:{input:stl}})).buffer);
+  assert.deepEqual(attributes.subarray(0,108),geo.attributes.position.array);
+  assert.deepEqual(attributes.subarray(108),geo.attributes.normal.array);
   const restored = objectsFromProject(project)[0].children[0];
   assert.equal(restored.position.x,37);
   assert.deepEqual(restored.geometry.attributes.color.array,paint);
   assert.equal(project.meta.mmPerUnit,10);
   for (const archive of [run('3mf',packageOptions(objects)),build3MF(objects).bytes]) {
     const xml = strFromU8(unzipSync(archive)['3D/3dmodel.model']);
+    const unpacked = unpackRecords(run('unpack-3mf',{files:{input:archive}}));
+    assert.equal(strFromU8(unpacked['3D/3dmodel.model']),xml);
     assert.match(xml,/unit="millimeter"/);
     assert.match(xml,/#FF0000/i);
     assert.match(xml,/#00FF00/i);
@@ -73,12 +100,22 @@ try {
     console.log(info);
     assert.match(info,/manifold\s*=\s*yes/);
     assert.match(info,/number_of_parts\s*=\s*1\b/);
+    if (process.env.TEST_SLICE) {
+      const output=join(dir,'box.gcode');
+      execFileSync(prusa,['--datadir',join(dir,'profile'),'--export-gcode','--output',output,join(dir,'scene.3mf')]);
+      const gcode=readFileSync(output,'utf8');
+      const levels=[...gcode.matchAll(/^;Z:([\d.]+)/gm)].map(m=>Number(m[1]));
+      assert.ok(levels.length>1);
+      assert.ok(Math.abs(levels.at(-1)-30)<0.31);
+      console.log('PrusaSlicer generated',levels.length,'layers, last Z',levels.at(-1));
+    }
     for (const [axis,n] of Object.entries({x:100,y:40,z:30}))
       assert.equal(Number(info.match(new RegExp('size_'+axis+'\\s*=\\s*([\\d.]+)'))?.[1]),n);
   }
   if (process.env.BENCH) {
     const sphere = new T.Mesh(new T.SphereGeometry(50,1024,512));
     inspect(sphere);
+    run('orient',{objects:[sphere],angle:45});
     run('3mf',packageOptions([sphere]));
     const start = performance.now();
     build3MF([sphere]);

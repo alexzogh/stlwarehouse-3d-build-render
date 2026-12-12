@@ -1,0 +1,88 @@
+//! Exercise the same IPC handlers and bundled assets without a debugging port.
+include!("../src/lib.rs");
+
+#[tauri::command]
+fn finish_test(app: tauri::AppHandle, message: String, passed: bool) {
+    println!("{message}");
+    app.exit(if passed { 0 } else { 1 });
+}
+
+// Replace only the interactive Save As dialog with a temporary output path.
+#[tauri::command(rename = "write_output")]
+async fn test_output(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Option<String>, String> {
+    use base64::Engine;
+    let header = request.headers().get("x-studio-output").unwrap();
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(header.as_bytes())
+        .unwrap();
+    let meta: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    if meta["kind"] != "Dialog" {
+        return batch::write_output(app, request).await;
+    }
+    let name = meta["name"].as_str().unwrap();
+    assert!(matches!(name, "scene.3mf" | "project.swh"));
+    let path = std::path::PathBuf::from(std::env::var("STUDIO_TEST_DIR").unwrap()).join(name);
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("No bytes".into());
+    };
+    storage::save(&path, bytes)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+mod timed {
+    #[tauri::command(rename = "run_engine")]
+    pub async fn measure(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+        let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+            return Err("No packet".into());
+        };
+        let len = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let meta: serde_json::Value = serde_json::from_slice(&bytes[4..4 + len]).unwrap();
+        let now = std::time::Instant::now();
+        let size = bytes.len();
+        let result = super::run_engine(request).await;
+        println!(
+            "{} {} bytes {} ms",
+            meta["operation"],
+            size,
+            now.elapsed().as_millis()
+        );
+        result
+    }
+}
+
+#[tauri::command(rename = "pick_project_file")]
+fn test_pick() -> String {
+    format!("{}/project.swh", std::env::var("STUDIO_TEST_DIR").unwrap())
+}
+fn main() {
+    let directory = std::env::var("STUDIO_TEST_DIR").expect("Use tools/desktop-test.mjs");
+    let script = include_str!("../../tools/desktop-fixture.js").replace(
+        "__OUTPUT_DIRECTORY__",
+        &serde_json::to_string(&directory).unwrap(),
+    );
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows[0].visible = false;
+    tauri::Builder::default()
+        .manage(AppState {
+            cli: Mutex::new(CliArgs::default()),
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_cli_args,
+            timed::measure,
+            test_output,
+            test_pick,
+            batch::read_model_bytes,
+            presets::list_presets,
+            finish_test
+        ])
+        .on_page_load(move |window, event| {
+            if matches!(event.event(), tauri::webview::PageLoadEvent::Finished) {
+                window.eval(&script).unwrap();
+            }
+        })
+        .run(context)
+        .expect("WebView2 failed");
+}

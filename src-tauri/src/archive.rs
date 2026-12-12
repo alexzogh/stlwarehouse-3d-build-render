@@ -180,3 +180,30 @@ pub(super) fn fingerprint(mesh: &Mesh) -> Result<Vec<u8>> {
     }
     Ok(format!("{:x}", hash.finalize()).into_bytes())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn changed_buffer_invalidates_cached_project_entry() {
+        let meta=br#"{"version":2,"format":"swh-project","mmPerUnit":1,"objects":[{"tree":{"object":{"type":"Mesh","userData":{"geometryRecord":0}}},"meshes":[{"bin":"geo/0.bin"}]}]}"#;
+        let mut bin = Vec::from(400u32.to_le_bytes());
+        bin.extend(3u32.to_le_bytes());
+        bin.resize(8 + 400 * 12 + 12, 0);
+        let files = vec![
+            ("project.json".to_string(), meta.len()),
+            ("geo/0.bin".to_string(), bin.len()),
+        ];
+        for v in [1., 1., 2.] {
+            bin[8..12].copy_from_slice(&f32::to_le_bytes(v));
+            let package = save(&files, &[meta.as_slice(), bin.as_slice()].concat()).unwrap();
+            let mut zip = zip::ZipArchive::new(Cursor::new(package)).unwrap();
+            let mut readback = vec![];
+            std::io::Read::read_to_end(&mut zip.by_name("geo/0.bin").unwrap(), &mut readback)
+                .unwrap();
+            assert_eq!(readback, bin);
+        }
+        bin[8..12].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(save(&files, &[meta.as_slice(), bin.as_slice()].concat()).is_err());
+    }
+}

@@ -23,10 +23,10 @@ export function segment(source, profile, connector, order) {
   if (!axes.length) throw Error('The model already fits the build volume');
   const count = axes.reduce((n, axis) => n * Math.ceil(plan.ratio[axis]), 1);
   if (count > 64) throw Error('More than 64 pieces required. Check units or select a larger bed.');
-  if (desktopEngine() && (!connector?.type || connector.type==='none')) {
+  if (desktopEngine()) {
     const mm=profile.mmPerUnit??1;
     const limits=[profile.bedW??220,profile.bedH??250,profile.bedD??220].map(v=>v/mm);
-    return nativeMeshes('segment',[source],{limits,order}).then(({parts})=>
+    return nativeMeshes('segment',[source],{limits,order,connector}).then(({parts})=>
       parts.map(p=>new THREE.Mesh(surface(p),new THREE.MeshStandardMaterial())));
   }
   let parts = [source];

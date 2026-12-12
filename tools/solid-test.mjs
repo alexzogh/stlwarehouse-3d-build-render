@@ -30,6 +30,18 @@ try {
   const {parts}=await nativeMeshes('segment',[a],{limits:[5,10,5],order:'xyz'});
   assert.equal(parts.length,4);
   for(const p of parts) assert.ok(Math.abs(stats(p).volCm3-0.25)<1e-8);
+  for (const type of ['magnet','dowel','screw']) {
+    const block=new T.Mesh(new T.BoxGeometry(100,50,40));
+    const split=await nativeMeshes('segment',[block],{limits:[60,50,40],order:'xyz',
+      connector:{type,size:4,depth:6,clearance:0.2}});
+    assert.equal(split.parts.length,2);
+    for(const piece of split.parts) {
+      const info=stats(piece);
+      assert.equal(info.edges.boundary,0);
+      assert.ok(info.dims.w<=60);
+      assert.ok(info.tris>12);
+    }
+  }
   const hollow=await nativeMeshes('hollow',[a],{thickness:1});
   assert.ok(Math.abs(stats(hollow.parts[0]).volCm3-0.488)<0.001);
   const drained=await nativeMeshes('hollow',[a],{thickness:1,drains:true,drainCount:2,drainRadius:0.5});
@@ -48,6 +60,13 @@ try {
   assert.equal(fixed.result.attributes.position.count,8);
   assert.equal(fixed.welded,28);
   const sphere=new T.SphereGeometry(10,64,32);
+  if (!process.argv.includes('--debug') || process.env.TEST_SDF) {
+    const ball=new T.Mesh(sphere);
+    const {parts}=await nativeMeshes('hollow',[ball],{thickness:2});
+    const shell=stats(parts[0]);
+    assert.ok(Math.abs(shell.volCm3-2.044)<0.04,'Sphere shell '+shell.volCm3);
+    assert.equal(shell.edges.boundary,0);
+  }
   const reduced=await reindex(sphere,'simplify',{ratio:0.5,optimize:true});
   assert.ok(reduced.result.index.count<sphere.index.count*0.6);
   const files=unzipSync(build3MF([a]).bytes);

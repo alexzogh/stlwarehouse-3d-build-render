@@ -1,3 +1,4 @@
+import {desktopEngine} from '../engine.js';
 // Async CSG wrappers (feature: boolean + hollow on the worker thread).
 //
 // These mirror the synchronous booleanObjects / hollowSelected flows but move
@@ -56,16 +57,21 @@ function toRootLocal(viewer, mesh) {
 // (same naming convention as the synchronous version). Returns
 // { triangles, trianglesBefore }.
 export async function booleanObjectsAsync(viewer, sceneManager, objA, objB, operation) {
-  const gA = bakeWorldGeometry(objA);
-  const gB = bakeWorldGeometry(objB);
-  if (!gA || !gB) throw new Error('Boolean needs two objects with meshes');
-  const trisBefore = triangleCount(gA) + triangleCount(gB);
-
-  const payload = { a: toPayload(gA), b: toPayload(gB), operation };
-  gA.dispose?.();
-  gB.dispose?.();
-
-  const result = await runCsg('boolean', payload);
+  let result, trisBefore;
+  if (desktopEngine()) {
+    result=await runCsg('boolean',{operation,objects:[objA,objB]});
+    trisBefore=result.trianglesBefore;
+  } else {
+    const gA = bakeWorldGeometry(objA);
+    const gB = bakeWorldGeometry(objB);
+    if (!gA || !gB) throw new Error('Boolean needs two objects with meshes');
+    trisBefore = triangleCount(gA) + triangleCount(gB);
+    const payload = { a: toPayload(gA), b: toPayload(gB), operation };
+    gA.dispose();
+    gB.dispose();
+    result=await runCsg('boolean',payload);
+  }
+  if (![objA,objB].every(obj=>viewer.getObjects().includes(obj))) throw Error('Operands changed');
   const geometry = fromPayload(result);
 
   // Clone the material before the originals are disposed inside mutate().
@@ -92,26 +98,33 @@ export async function hollowSelectedAsync(viewer, sceneManager, options = {}) {
   const obj = viewer.selected;
   if (!obj) throw new Error('Select an object first');
 
-  const worldGeo = bakeWorldGeometry(obj);
-  if (!worldGeo) throw new Error('Selected object has no meshes');
-  const trisBefore = triangleCount(worldGeo);
+  let result, trisBefore;
+  if (desktopEngine()) {
+    result=await runCsg('hollow',{objects:[obj],...options,drains:options.drains!==false});
+    trisBefore=result.trianglesBefore;
+  } else {
+    const worldGeo = bakeWorldGeometry(obj);
+    if (!worldGeo) throw new Error('Selected object has no meshes');
+    trisBefore = triangleCount(worldGeo);
 
-  worldGeo.computeBoundingBox();
-  const box = worldGeo.boundingBox;
-  const diag = box.getSize(new THREE.Vector3()).length() || 1;
-  const thickness = Math.max(((options.thicknessPct ?? 2) / 100) * diag, diag * 0.0005);
-  const drainRadius = Math.max(((options.drainRadiusPct ?? 1) / 100) * diag, diag * 0.0005);
+    worldGeo.computeBoundingBox();
+    const box = worldGeo.boundingBox;
+    const diag = box.getSize(new THREE.Vector3()).length() || 1;
+    const thickness = Math.max(((options.thicknessPct ?? 2) / 100) * diag, diag * 0.0005);
+    const drainRadius = Math.max(((options.drainRadiusPct ?? 1) / 100) * diag, diag * 0.0005);
 
-  const payload = {
-    a: toPayload(worldGeo),
-    thickness,
-    drains: options.drains !== false,
-    drainCount: options.drainCount ?? 4,
-    drainRadius,
-  };
-  worldGeo.dispose?.();
+    const payload = {
+      a: toPayload(worldGeo),
+      thickness,
+      drains: options.drains !== false,
+      drainCount: options.drainCount ?? 4,
+      drainRadius,
+    };
+    worldGeo.dispose?.();
 
-  const result = await runCsg('hollow', payload);
+    result = await runCsg('hollow', payload);
+  }
+  if (viewer.selected!==obj) throw Error('Selection changed');
   const geometry = fromPayload(result);
 
   const mat = (obj.material && !Array.isArray(obj.material)) ? obj.material.clone() : null;

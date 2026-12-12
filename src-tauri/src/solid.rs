@@ -270,6 +270,125 @@ fn thickness(m: &Mesh, p: &Value) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+// Locate seating points inside both slabs, with a sampled radial margin.
+// A missed or shallow interface fails before any changes reach the scene.
+fn fasten(
+    mut near: Manifold,
+    mut far: Manifold,
+    axis: usize,
+    plane: f64,
+    opts: &Value,
+) -> Result<(Manifold, Manifold)> {
+    let kind = opts["type"].as_str().unwrap_or("none");
+    if kind == "none" || near.is_empty() || far.is_empty() {
+        return Ok((near, far));
+    }
+    let size = number(opts, "size", 4.);
+    let depth = number(opts, "depth", 6.);
+    let clearance = number(opts, "clearance", 0.15);
+    if size <= 0. || depth <= 0. || clearance < 0. {
+        return Err("Invalid hardware dimensions".into());
+    }
+    let (ra, rb, da, db) = match kind {
+        "dowel" => (
+            size / 2.,
+            size / 2. + clearance,
+            depth / 2.,
+            depth / 2. + clearance,
+        ),
+        "magnet" => (
+            (size + clearance) / 2.,
+            (size + clearance) / 2.,
+            depth / 2. + clearance,
+            depth / 2. + clearance,
+        ),
+        "screw" => ((size + clearance) / 2., size * 0.3, depth * 2., depth),
+        _ => return Err("Unsupported fastener".into()),
+    };
+    let bounds = near.bounding_box().ok_or("No seam")?;
+    let lo = bounds.min();
+    let hi = bounds.max();
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut placed: Vec<Point> = vec![];
+    let max = number(opts, "count", 4.).clamp(1., 24.) as usize;
+    let margin = ra.max(rb) * 1.2;
+    for (s, t) in [
+        (0.25, 0.25),
+        (0.75, 0.75),
+        (0.25, 0.75),
+        (0.75, 0.25),
+        (0.5, 0.25),
+        (0.5, 0.75),
+        (0.25, 0.5),
+        (0.75, 0.5),
+        (0.5, 0.5),
+    ] {
+        let mut point = lo;
+        point[axis] = plane;
+        point[u] += (hi[u] - lo[u]) * s;
+        point[v] += (hi[v] - lo[v]) * t;
+        if placed
+            .iter()
+            .any(|p| dot(sub(point, *p), sub(point, *p)) < (2.5 * size).powi(2))
+        {
+            continue;
+        }
+        let fits = (0..9).all(|i| {
+            let mut q = point;
+            if i != 8 {
+                let angle = std::f64::consts::TAU * i as f64 / 8.;
+                q[u] += margin * angle.cos();
+                q[v] += margin * angle.sin();
+            }
+            let mut start = q;
+            let mut end = q;
+            start[axis] += size * 0.01;
+            end[axis] -= da + size * 0.05;
+            let a = near.ray_cast(start, end);
+            start[axis] = plane - size * 0.01;
+            end[axis] = plane + db + size * 0.05;
+            let b = far.ray_cast(start, end);
+            a.len() == 1
+                && b.len() == 1
+                && (a[0].position[axis] - plane).abs() < size * 0.001
+                && (b[0].position[axis] - plane).abs() < size * 0.001
+        });
+        if fits {
+            placed.push(point);
+        }
+        if placed.len() >= max {
+            break;
+        }
+    }
+    if placed.is_empty() {
+        return Err(
+            "No connector seats fit this seam. Try a plain split or a different orientation."
+                .into(),
+        );
+    }
+    for point in placed {
+        let tool = |radius: f64, base: f64, length: f64| {
+            let mut q = point;
+            q[axis] += base;
+            let c = Manifold::cylinder(length, radius, radius, 24, false);
+            let aligned = match axis {
+                0 => c.rotate(0., 90., 0.),
+                1 => c.rotate(-90., 0., 0.),
+                _ => c,
+            };
+            aligned.translate(q[0], q[1], q[2])
+        };
+        let overlap = 0.001 * size;
+        near = if kind == "dowel" {
+            near.union(&tool(ra, -da, depth))
+        } else {
+            near.difference(&tool(ra, -da, da + overlap))
+        };
+        far = far.difference(&tool(rb, -overlap, db + overlap));
+    }
+    Ok((near, far))
+}
+
 pub(super) fn run(op: &str, meshes: &[Mesh], p: &Value) -> Result<Vec<u8>> {
     let m = meshes.first().ok_or("Select a mesh")?;
     match op {
@@ -290,7 +409,18 @@ pub(super) fn run(op: &str, meshes: &[Mesh], p: &Value) -> Result<Vec<u8>> {
                 .as_f64()
                 .filter(|v| *v > 0.)
                 .ok_or("Invalid bed")?;
-            let n = (((hi[i] - lo[i]) / limit - 1e-9).ceil() as usize).max(1);
+            let allowance = if p["connector"]["type"] == "dowel" {
+                number(&p["connector"], "depth", 6.) / 2.
+            } else {
+                0.
+            };
+            if hi[i] - lo[i] <= limit + 1e-9 {
+                continue;
+            }
+            if allowance >= limit {
+                return Err("Peg exceeds bed size".into());
+            }
+            let n = (((hi[i] - lo[i]) / (limit - allowance) - 1e-9).ceil() as usize).max(1);
             if n > 64 || pieces.len() * n > 64 {
                 return Err("More than 64 pieces required".into());
             }
@@ -299,8 +429,9 @@ pub(super) fn run(op: &str, meshes: &[Mesh], p: &Value) -> Result<Vec<u8>> {
             let mut next = Vec::new();
             for mut piece in pieces {
                 for k in 1..n {
-                    let (far, near) =
-                        piece.split_by_plane(normal, lo[i] + (hi[i] - lo[i]) * k as f64 / n as f64);
+                    let plane = lo[i] + (hi[i] - lo[i]) * k as f64 / n as f64;
+                    let (far, near) = piece.split_by_plane(normal, plane);
+                    let (near, far) = fasten(near, far, i, plane, &p["connector"])?;
                     if !near.is_empty() {
                         next.push(near);
                     }
@@ -315,37 +446,74 @@ pub(super) fn run(op: &str, meshes: &[Mesh], p: &Value) -> Result<Vec<u8>> {
         return pack(pieces);
     }
     if op == "hollow" {
-        let t = number(p, "thickness", diag * 0.02).max(diag * 0.0005);
+        let t =
+            number(p, "thickness", diag * number(p, "thicknessPct", 2.) / 100.).max(diag * 0.0005);
         let span: Point = sub(hi, lo);
         if span.iter().any(|v| *v <= 2. * t) {
             return Err("Shell too thick for this model".into());
         }
-        // Use an erosion kernel for small solids. Larger jobs use a bounded scaled cavity.
+        // Erode complex solids using the signed distance to the original surface.
+        // Adaptive grid spacing bounds work on large models. Keep the exterior exact.
         let cavity = if m.indices.len() <= 3000 {
             a.minkowski_difference(&Manifold::sphere(t, 8))
         } else {
-            let [x, y, z] = std::array::from_fn(|i| (hi[i] + lo[i]) / 2.);
-            a.translate(-x, -y, -z)
-                .scale(
-                    1. - 2. * t / span[0],
-                    1. - 2. * t / span[1],
-                    1. - 2. * t / span[2],
-                )
-                .translate(x, y, z)
+            use parry3d::{
+                na::Point3,
+                query::PointQuery,
+                shape::{TriMesh, TriMeshFlags},
+            };
+            let (v, _, idx) = a.to_mesh_f32();
+            let points = v
+                .chunks_exact(3)
+                .map(|v| Point3::new(v[0], v[1], v[2]))
+                .collect();
+            let faces = idx.chunks_exact(3).map(|f| [f[0], f[1], f[2]]).collect();
+            let tree = TriMesh::with_flags(
+                points,
+                faces,
+                TriMeshFlags::ORIENTED | TriMeshFlags::MERGE_DUPLICATE_VERTICES,
+            )
+            .map_err(|e| e.to_string())?;
+            let grid = (t * 0.75).clamp(diag / 128., diag / 32.);
+            Manifold::from_sdf_seq(
+                |x, y, z| {
+                    let point = Point3::new(x as f32, y as f32, z as f32);
+                    let (nearest, _) = tree.project_local_point_and_get_feature(&point);
+                    let distance = (nearest.point - point).norm() as f64;
+                    if nearest.is_inside {
+                        distance
+                    } else {
+                        -distance
+                    }
+                },
+                (lo, hi),
+                grid,
+                t,
+                grid * 0.02,
+            )
         };
         if cavity.is_empty() {
             return Err("No interior remains".into());
         }
         let mut shell = a.difference(&cavity);
         if p["drains"].as_bool().unwrap_or(false) {
-            let r = number(p, "drainRadius", diag * 0.01).max(1e-6);
+            let r = number(
+                p,
+                "drainRadius",
+                diag * number(p, "drainRadiusPct", 1.) / 100.,
+            )
+            .max(1e-6);
             let count = (number(p, "drainCount", 2.) as usize).clamp(1, 32);
             for i in 0..count {
                 let angle = std::f64::consts::TAU * i as f64 / count as f64;
                 let x = (lo[0] + hi[0]) / 2. + span[0] * 0.2 * angle.cos();
                 let z = (lo[2] + hi[2]) / 2. + span[2] * 0.2 * angle.sin();
+                let hits = cavity.ray_cast([x, lo[1] - t, z], [x, hi[1] + t, z]);
+                let hit=hits.iter().min_by(|a,b|a.distance.total_cmp(&b.distance))
+                  .ok_or("Drain missed the cavity. Reorient the object or adjust the drain settings.")?;
+                let length = hit.position[1] - lo[1] + t + r.min(t);
                 shell = shell.difference(
-                    &Manifold::cylinder(3. * t, r, r, 24, false)
+                    &Manifold::cylinder(length, r, r, 24, false)
                         .rotate(-90., 0., 0.)
                         .translate(x, lo[1] - t, z),
                 );

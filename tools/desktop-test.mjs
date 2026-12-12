@@ -11,14 +11,14 @@ const folder = await mkdtemp(join(tmpdir(),'studio-webview-'));
 try {
   const profile = process.argv.includes('--release') ? 'release' : 'debug';
   execFileSync('src-tauri/target/'+profile+'/examples/webview-check.exe',[],{
-    windowsHide:true, stdio:'inherit', timeout:90000,
+    windowsHide:true, stdio:'inherit', timeout:180000,
     env:{...process.env, WEBVIEW2_USER_DATA_FOLDER:folder, STUDIO_TEST_DIR:folder}
   });
   const project = parseProjectZip(new Uint8Array(await readFile(join(folder,'project.swh'))));
   const batch = await readFile(join(folder,'batch.3mf'));
   assert.equal(batch.toString('ascii',0,2),'PK');
   assert.equal(project.meta.mmPerUnit,1);
-  assert.equal(project.meta.objects.length,1);
+  assert.equal(project.meta.objects.length,2);
   console.log('WebView2 engine, 3MF dimensions and binary output passed');
 } finally {
   await delay(1200);

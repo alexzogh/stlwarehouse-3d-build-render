@@ -106,7 +106,7 @@ interactive file dialogs and uses an isolated WebView2 profile.
 
 For the browser test, run `npm run preview -- --port 4174 --strictPort`
 after building. In another shell set `TEST_TRACE`, `TEST_VIDEO` and `TEST_BATCH` to
-`1`, then run `node studio-browser-test.mjs`. Set `CHROME_PATH` if the
+`1`, then run `node tools/studio-browser-test.mjs`. Set `CHROME_PATH` if the
 standard Chrome and Edge locations are unavailable. File dialogs, recovery
 and batch I/O in this browser suite use a simulated desktop bridge. Keep
 the preview files stable during a run.

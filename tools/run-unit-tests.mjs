@@ -8,18 +8,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
 
 const tests = [
-  'studio-test.mjs',
+  'tools/studio-test.mjs',
   'tools/batch2-test.mjs',
   'tools/threads-test.mjs',
   'tools/meshkernel-test.mjs',
   'tools/printability-test.mjs',
   'tools/threemf-export-test.mjs',
   'tools/project-test.mjs',
-  'supports-pack-test.mjs',
-  'parametric-box-pack-test.mjs',
-  'densify-pack-test.mjs',
-  'nesting-pack-test.mjs',
-  'inflate-pack-test.mjs',
+  'tools/supports-pack-test.mjs',
+  'tools/parametric-box-pack-test.mjs',
+  'tools/densify-pack-test.mjs',
+  'tools/nesting-pack-test.mjs',
+  'tools/inflate-pack-test.mjs',
   'tools/intelligent-test.mjs',
 ];
 

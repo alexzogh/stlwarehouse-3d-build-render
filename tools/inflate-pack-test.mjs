@@ -3,7 +3,7 @@
 // miter amount), deflates to a smaller box, the mesh stays connected (welded,
 // indexed), and zero/non-finite distance is rejected.
 import * as THREE from 'three';
-import { inflateGeometry } from './src/lib/build/inflate.js';
+import { inflateGeometry } from '../src/lib/build/inflate.js';
 
 let failures = 0;
 const check = (name, cond, extra = '') => {

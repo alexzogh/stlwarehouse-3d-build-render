@@ -3,7 +3,7 @@
 // the lid is a plate with a raised lip, dimensions are respected, and invalid
 // inputs are rejected.
 import * as THREE from 'three';
-import { makeBoxGeometry, makeLidGeometry, makeCapGeometry } from './src/lib/build/parametric-box.js';
+import { makeBoxGeometry, makeLidGeometry, makeCapGeometry } from '../src/lib/build/parametric-box.js';
 
 let failures = 0;
 const check = (name, cond, extra = '') => {

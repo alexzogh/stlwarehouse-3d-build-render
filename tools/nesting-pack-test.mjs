@@ -1,7 +1,7 @@
 // Node test for the pure nesting/packing logic (no browser, no scene).
 // Verifies: no overlaps, parts fit, orientation choice, auto-fit, overflow,
 // and that sort variants produce valid (non-overlapping) layouts.
-import { packShelves, chooseOrientation, autoFitPlate, SORT_VARIANTS } from './src/lib/build/nesting.js';
+import { packShelves, chooseOrientation, autoFitPlate, SORT_VARIANTS } from '../src/lib/build/nesting.js';
 
 let failures = 0;
 const check = (name, cond, extra = '') => {

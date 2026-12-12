@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { unzipSync, strFromU8 } from 'fflate';
-import { captureScene, History } from './src/lib/scene.js';
-import { build3MF } from './src/lib/threemf-export.js';
-import { serializeProject, parseProjectZip, objectsFromProject, encodeGeometryBin } from './src/lib/project.js';
+import { captureScene, History } from '../src/lib/scene.js';
+import { build3MF } from '../src/lib/threemf-export.js';
+import { serializeProject, parseProjectZip, objectsFromProject, encodeGeometryBin } from '../src/lib/project.js';
 
-import { cutAlternatives, segment, evaluateStack } from './src/lib/operations.js';
+import { cutAlternatives, segment, evaluateStack } from '../src/lib/operations.js';
 const large = new THREE.Mesh(new THREE.BoxGeometry(300, 40, 300));
 const plans = await cutAlternatives(large, {bedW:200,bedH:350,bedD:200},45);
 assert.equal(plans['Fewest parts'].parts,2);

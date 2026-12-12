@@ -3,8 +3,8 @@ name = "stlwarehouse-build-render"
 version = "0.2.1"
 description = "STLWarehouse Studio — From downloaded model to finished print."
 edition = "2021"
-authors = ["Rebuild"]
-license = "MIT"
+authors = ["Alex Zoghlin"]
+license = "AGPL-3.0"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

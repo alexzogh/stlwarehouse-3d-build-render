@@ -38,6 +38,10 @@ await page.evaluate(async () => {
   const { viewer } = window.__psv;
   await viewer.loadModel(buf, 'suzanne.stl');
   viewer.applyMaterial();
+  // A programmatic load does not fire the selection event, so the welcome
+  // overlay would stay up over the viewport. Refresh the workspace chrome the
+  // same way a real load does so the hero shots show the model.
+  document.dispatchEvent(new Event('studio-selection'));
 });
 await new Promise((r) => setTimeout(r, 1500));
 console.log('model loaded');

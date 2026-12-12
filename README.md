@@ -17,7 +17,7 @@ STLWarehouse Studio is a free, open-source Windows application for people who pr
 | [![Faceted sample mesh in Build](docs/screenshots/hero-build.png)](docs/screenshots/hero-build.png) | [![Raised honeycomb pattern on the sample mesh](docs/screenshots/texture-displacement.png)](docs/screenshots/texture-displacement.png) | [![Gold material under studio lighting](docs/screenshots/render-studio.png)](docs/screenshots/render-studio.png) |
 | **Build** lets you measure, repair, and reshape the part. | **Surface** adds relief that stays in the exported STL. | **Studio** changes the material and lighting while keeping the geometry intact. |
 
-Open any screenshot for a full-size view. These examples use an earlier interface. [Download the same sample STL](https://github.com/alexzogh/stlwarehouse-3d-build-render/raw/refs/heads/feature/stlwarehouse-studio/public/models/suzanne.stl) to try it yourself.
+Open any screenshot for a full-size view. [Download the same sample STL](https://github.com/alexzogh/stlwarehouse-3d-build-render/raw/refs/heads/feature/stlwarehouse-studio/public/models/suzanne.stl) to try it yourself.
 
 ## What's new in 0.2.1
 

@@ -8,17 +8,17 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
 
 const tests = [
-  'studio-browser-test.mjs',
-  'smoke-test.mjs',
+  'tools/studio-browser-test.mjs',
+  'tools/smoke-test.mjs',
   'tools/sidebar-features-test.mjs',
   'tools/features20-test.mjs',
-  'cut-test.mjs',
-  'densify-test.mjs',
-  'hollow-test.mjs',
-  'inflate-test.mjs',
-  'nesting-test.mjs',
-  'parametric-box-test.mjs',
-  'supports-test.mjs',
+  'tools/cut-test.mjs',
+  'tools/densify-test.mjs',
+  'tools/hollow-test.mjs',
+  'tools/inflate-test.mjs',
+  'tools/nesting-test.mjs',
+  'tools/parametric-box-test.mjs',
+  'tools/supports-test.mjs',
   'tools/speed-test.mjs',
   'tools/intelligent-browser-test.mjs',
 ];

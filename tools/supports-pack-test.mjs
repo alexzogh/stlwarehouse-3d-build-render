@@ -2,7 +2,7 @@
 // Verifies: overhang face selection (downward + steep only), XZ grid
 // de-duplication (one point per cell, largest area kept), pillar count with
 // short-pillar filtering, and merged geometry sanity.
-import { overhangPoints, supportGeometry } from './src/lib/build/supports.js';
+import { overhangPoints, supportGeometry } from '../src/lib/build/supports.js';
 
 let failures = 0;
 const check = (name, cond, extra = '') => {

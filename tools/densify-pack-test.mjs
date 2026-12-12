@@ -4,7 +4,7 @@
 // a sphere's volume shrinks slightly (chord vs arc), and the vertex cap stops
 // runaway growth.
 import * as THREE from 'three';
-import { subdivideGeometry } from './src/lib/texture/subdivision.js';
+import { subdivideGeometry } from '../src/lib/texture/subdivision.js';
 
 let failures = 0;
 const check = (name, cond, extra = '') => {

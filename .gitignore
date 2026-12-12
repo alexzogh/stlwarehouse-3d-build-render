@@ -16,10 +16,6 @@ probe-*.mjs
 check-gpu*.mjs
 bench-large-model.stl
 
-# Internal research artifacts
-LUBAN-FEATURE-MAP.md
-luban-mo-dump.mjs
-
 # Unreferenced local sample assets
 public/models/model.glb
 public/models/model.stl

@@ -1,3 +1,5 @@
+import {buildVariant} from '../src/lib/modifier-jobs.js';
+import {inspect} from '../src/lib/inspection.js';
 import * as T from 'three';
 import assert from 'node:assert/strict';
 import {zipSync, strToU8,unzipSync,strFromU8} from 'fflate';
@@ -47,6 +49,20 @@ try {
   const drained=await nativeMeshes('hollow',[a],{thickness:1,drains:true,drainCount:2,drainRadius:0.5});
   assert.ok(stats(drained.parts[0]).volCm3<0.488);
   assert.equal(stats(drained.parts[0]).edges.boundary,0);
+  const compare=(target,ref,mm)=>inspect(target,ref,1,mm,()=>{},new AbortController().signal);
+  assert.match((await compare(a,b,2)).report,/0\.000 to 10\.000 mm/);
+  const inner=new T.Mesh(new T.BoxGeometry(8,8,8));
+  const report=(await compare(inner,a,2)).report;
+  assert.match(report,/-4\.00 .* -4\.00 .* -4\.00 mm .* -3\.904 cm/);
+  assert.match(report,/2\.000 to 2\.000 mm/);
+  globalThis.document={getElementById:()=>null};
+  const hidden=a.clone();
+  hidden.visible=false;
+  const recipe=[{type:'Weld (mm)',value:0.001,enabled:true},{type:'Hollow (mm)',value:2,enabled:true}];
+  const result=await buildVariant(hidden,recipe,2);
+  assert.ok(Math.abs(analyzeObject(result).volCm3-0.488)<0.001);
+  await assert.rejects(buildVariant(hidden,[{...recipe[0],value:-1}],2),/positive/);
+  delete globalThis.document;
   const walls=await runEngine('walls',{objects:[a]});
   for (const d of new Float32Array(walls.bytes.buffer)) assert.ok(Math.abs(d-10)<0.001);
   const group=new T.Group();

@@ -52,6 +52,18 @@
     document.getElementById('hollow-drains').checked=true;
     await tool('btn-hollow','hollow-status','Hollowed');
     if(!sceneManager.undo()) throw Error('Shell undo failed');
+    viewer.setSelected(viewer.getObjects()[0]);
+    const action = title => [...document.querySelectorAll('button')].find(b=>b.textContent.startsWith(title)).click();
+    for(const [name,value] of [['Resize (%)',50],['Weld (mm)',0.001],['Hollow (mm)',1],['Resize (%)',150]]) {
+      document.getElementById('modifier').value=name;
+      document.getElementById('amount').value=value;
+      action('Add step');
+      await wait(()=>![...document.querySelectorAll('button')].find(b=>b.textContent==='Add step').disabled);
+    }
+    action('Create variant');
+    await wait(()=>status('studio-message').includes('Original hidden'));
+    const size=new THREE.Box3().setFromObject(viewer.selected).getSize(new THREE.Vector3());
+    if(Math.abs(size.x-75)>0.001||!sceneManager.undo()) throw Error('Mixed modifier order or undo failed '+size.x);
     const video=await window.__psv.render360Video(viewer,{width:160,height:120,duration:1,fps:4});
     if(String.fromCharCode(...video.slice(4,8))!=='ftyp') throw Error('Invalid video');
     const sphere=new THREE.Mesh(new THREE.SphereGeometry(50,1024,512));

@@ -6,50 +6,70 @@ import { showProgress, setProgress, hideProgress, progressVisible } from './prog
 import { desktopEngine } from './engine.js';
 import { nativeMeshes,surface,reindex } from './native-mesh.js';
 
-let worker;
+const nativeSteps = new Set(['Weld (mm)', 'Hollow (mm)', 'Drained shell (mm)']);
 
+// Run adjacent browser-only steps in one transfer. Native steps always use
+// the preceding result, including when the original is hidden by a variant.
 export async function buildVariant(source, steps, mm) {
   if (progressVisible()) throw Error('Finish the current operation first');
-  const active=steps.filter(step=>step.enabled!==false);
-  if (desktopEngine() && active.length===1) {
-    const {type,value}=active[0];
-    if (type==='Weld (mm)') {
-      const {result}=await reindex(materialize(source),'repair',{tolerance:value/mm});
-      return new THREE.Mesh(result,new THREE.MeshStandardMaterial());
-    }
-    if (type==='Hollow (mm)' || type==='Drained shell (mm)') {
-      const {parts}=await nativeMeshes('hollow',[source],{
-        thickness:value/mm,drains:type==='Drained shell (mm)',drainRadius:1.5/mm,drainCount:2
-      });
-      return new THREE.Mesh(surface(parts[0]),new THREE.MeshStandardMaterial());
-    }
+  const active = steps.filter(step => step.enabled !== false);
+  if (!(mm > 0 && Number.isFinite(mm)) ||
+      active.some(step => !Number.isFinite(step.value) || step.value <= 0)) {
+    throw Error('Choose a modifier and enter a positive value');
   }
-  const start = performance.now();
+  const native = desktopEngine();
+  const useNative = step => native && nativeSteps.has(step.type);
+  let geometry = materialize(source);
+  let worker, rejectJob, cancelled = false;
+  const onCancel = () => {
+    cancelled = true;
+    worker?.terminate();
+    rejectJob?.(Error('Cancelled'));
+  };
+  showProgress({ title:'Building variant', text:source.name, onCancel });
   try {
-    return await new Promise((resolve,reject) => {
-      function stop(error) {
-        worker?.terminate();
-        worker = null;
-        reject(error);
-      }
-      showProgress({ title:'Building variant', text:source.name, onCancel:() => stop(Error('Cancelled')) });
-      const mesh = packGeometry(materialize(source));
-      worker ||= new Worker(new URL('./modifier-worker.js',import.meta.url),{type:'module'});
-      worker.onmessage = ({ data }) => {
-        if (data.error) return reject(Error(data.error));
-        if (data.result) {
-          resolve(new THREE.Mesh(unpackGeometry(data.result), new THREE.MeshStandardMaterial()));
-          return;
+    for (let i = 0; i < active.length;) {
+      const {type,value} = active[i];
+      let next;
+      if (useNative(active[i])) {
+        if (type === 'Weld (mm)') {
+          next = (await reindex(geometry,'repair',{tolerance:value/mm})).result;
+        } else {
+          const {parts} = await nativeMeshes('hollow',[new THREE.Mesh(geometry)],{
+            thickness:value/mm, drains:type==='Drained shell (mm)', drainRadius:1.5/mm, drainCount:2
+          });
+          next = surface(parts[0]);
         }
-        const elapsed = (performance.now() - start) / 1000;
-        const remaining = Math.ceil(elapsed * (1 - data.progress) / data.progress);
-        setProgress(data.progress, remaining > 0 ? 'About ' + remaining + ' s remaining' : 'Finishing');
-      };
-      worker.onerror = e => stop(Error(e.message));
-      worker.postMessage({mesh, steps, mm},transferList(mesh));
-    });
+        i++;
+      } else {
+        const start = i;
+        while (i < active.length && !useNative(active[i])) i++;
+        const group = active.slice(start,i).map(step => ({...step,enabled:true}));
+        const mesh = packGeometry(geometry);
+        worker ||= new Worker(new URL('./modifier-worker.js',import.meta.url),{type:'module'});
+        next = await new Promise((resolve,reject) => {
+          rejectJob = reject;
+          worker.onerror = event => reject(Error(event.message));
+          worker.onmessage = ({data}) => {
+            if (data.error) reject(Error(data.error));
+            else if (data.result) resolve(unpackGeometry(data.result));
+            else setProgress((start + data.progress * group.length) / active.length);
+          };
+          worker.postMessage({mesh, steps:group, mm},transferList(mesh));
+        });
+        rejectJob = null;
+      }
+      geometry.dispose();
+      geometry = next;
+      if (cancelled) throw Error('Cancelled');
+      setProgress(i / active.length);
+    }
+    return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+  } catch (error) {
+    geometry.dispose();
+    throw error;
   } finally {
-    if (worker) worker.onmessage = worker.onerror = null;
-    hideProgress();
+    worker?.terminate();
+    if (!cancelled) hideProgress();
   }
 }

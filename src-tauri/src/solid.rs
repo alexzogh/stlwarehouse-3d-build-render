@@ -234,18 +234,32 @@ fn supports(m: &Mesh, p: &Value) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn thickness(m: &Mesh, p: &Value) -> Result<Vec<u8>> {
+fn dimensions_and_volume(mesh: &Mesh) -> (Point, f64) {
+    let (lo, hi, _) = bounds(mesh);
+    let volume = mesh
+        .indices
+        .chunks_exact(3)
+        .map(|face| {
+            let [a, b, c] = [0, 1, 2].map(|i| mesh.points[face[i] as usize]);
+            dot(a, cross(sub(b, a), sub(c, a))) / 6.
+        })
+        .sum::<f64>();
+    (sub(hi, lo), volume.abs())
+}
+
+fn samples(m: &Mesh, reference: Option<&Mesh>, p: &Value) -> Result<Vec<u8>> {
     use parry3d::{
         na::{Point3, Vector3},
-        query::{Ray, RayCast},
+        query::{PointQuery, Ray, RayCast},
         shape::TriMesh,
     };
-    let points = m
+    let target = reference.unwrap_or(m);
+    let points = target
         .points
         .iter()
         .map(|p| Point3::from(p.map(|x| x as f32)))
         .collect();
-    let faces = m
+    let faces = target
         .indices
         .chunks_exact(3)
         .map(|t| [t[0], t[1], t[2]])
@@ -253,9 +267,23 @@ fn thickness(m: &Mesh, p: &Value) -> Result<Vec<u8>> {
     let tree = TriMesh::new(points, faces).map_err(|e| e.to_string())?;
     let mm = number(p, "mm", 1.).max(1e-6) as f32;
     let eps = (1e-5 / mm).max(bounds(m).2 as f32 * 1e-7);
-    let mut out = Vec::with_capacity(m.indices.len() / 3 * 4);
+    let mut out = Vec::with_capacity(32 + m.indices.len() / 3 * 4);
+    // Comparisons begin with four doubles (XYZ and volume deltas in model units).
+    if let Some(other) = reference {
+        let (size, volume) = dimensions_and_volume(m);
+        let (base, original) = dimensions_and_volume(other);
+        for value in sub(size, base).into_iter().chain([volume - original]) {
+            out.extend(value.to_le_bytes());
+        }
+    }
     for t in m.indices.chunks_exact(3) {
         let [a, b, c] = [0, 1, 2].map(|i| Vector3::from(m.points[t[i] as usize].map(|v| v as f32)));
+        if reference.is_some() {
+            let center = Point3::from((a + b + c) / 3.);
+            let distance = tree.distance_to_local_point(&center, false) * mm;
+            out.extend(distance.to_le_bytes());
+            continue;
+        }
         let n = (c - a).cross(&(b - a));
         let distance = n
             .try_normalize(0.)
@@ -394,7 +422,8 @@ pub(super) fn run(op: &str, meshes: &[Mesh], p: &Value) -> Result<Vec<u8>> {
     match op {
         "repair" | "simplify" => return index_edit(m, op, p),
         "subdivide" => return subdivide(m, p),
-        "walls" => return thickness(m, p),
+        "walls" => return samples(m, None, p),
+        "compare" => return samples(m, Some(meshes.get(1).ok_or("Select a reference")?), p),
         "supports" => return supports(m, p),
         "union" | "subtract" | "intersect" | "segment" | "hollow" => {}
         _ => return Err("Invalid geometry operation".into()),

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "STLWarehouse 3d build and render",
+  "productName": "STLWarehouse Studio",
   "version": "0.1.1",
   "identifier": "com.stlwarehouse.buildrender",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "STLWarehouse 3d build and render",
+        "title": "STLWarehouse Studio",
         "width": 1440,
         "height": 900,
         "minWidth": 800,

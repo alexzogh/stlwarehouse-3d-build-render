@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark" />
-  <title>STLWarehouse 3d build and render</title>
+  <title>STLWarehouse Studio</title>
   <link rel="icon" type="image/png" href="/icon.png" />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
@@ -76,24 +76,20 @@
   <div id="app">
     <!-- ======================= Top command bar ======================= -->
     <header id="topbar">
-      <div class="brand">
+      <button class="btn" id="toggle-tools" aria-label="Toggle tools" title="Toggle tools">&#9776;</button><div class="brand">
         <img src="/assets/logo.svg" alt="" class="brand-logo" onerror="this.style.display='none'" />
         <div class="brand-text">
-          <h1>STLWarehouse</h1>
-          <p class="subtitle">3d build and render</p>
+          <h1>STLWarehouse Studio</h1>
+          <p class="subtitle">From downloaded model to finished print.</p>
         </div>
       </div>
 
       <nav id="section-tabs" role="tablist" aria-label="Workspace sections">
-        <button class="tab active" role="tab" aria-selected="true" data-section="build">
-          <svg class="ic" aria-hidden="true"><use href="#i-box" /></svg>Build
-        </button>
-        <button class="tab" role="tab" aria-selected="false" data-section="render">
-          <svg class="ic" aria-hidden="true"><use href="#i-sun" /></svg>Render
-        </button>
-        <button class="tab" role="tab" aria-selected="false" data-section="texture">
-          <svg class="ic" aria-hidden="true"><use href="#i-layers" /></svg>Texture
-        </button>
+        <button class="tab" role="tab" data-section="library">Library</button>
+        <button class="tab active" role="tab" data-section="build">Build</button>
+        <button class="tab" role="tab" data-section="texture">Surface</button>
+        <button class="tab" role="tab" data-section="print">Print</button>
+        <button class="tab" role="tab" data-section="render">Studio</button>
       </nav>
 
       <div class="topbar-spacer"></div>
@@ -159,6 +155,16 @@
         <label class="field" id="source-units">STL / OBJ units
           <select id="import-units"><option value="1">Millimeters</option><option value="25.4">Inches</option><option value="10">Centimeters</option><option value="1000">Meters</option></select>
         </label>
+        <section id="section-library" class="studio-tools hidden">
+          <h2>Local library</h2>
+          <input id="library-name" placeholder="Project name" aria-label="Project name">
+          <input id="library-tags" placeholder="Collection and tags" aria-label="Collection and tags">
+          <button class="btn btn-primary" id="catalog">Save scene to library</button>
+          <input type="search" id="library-search" placeholder="Search names and tags" aria-label="Search library">
+          <div id="catalog-list"></div>
+        </section>
+        <section id="workflow" class="studio-tools"></section>
+        <output id="studio-message" role="status"></output>
         <!-- Shared: viewport -->
         <details class="panel" open>
           <summary>
@@ -2217,9 +2223,14 @@
       </aside>
 
       <!-- ======================= Viewport + status ======================= -->
+      <div id="resize-tools" role="separator" tabindex="0" aria-label="Resize tools"></div>
       <div id="viewport-wrap">
         <main id="viewport">
           <div id="canvas-container"></div>
+          <section id="welcome"><h2>STLWarehouse Studio</h2>
+            <p>From downloaded model to finished print.</p>
+            <div id="journeys"></div>
+          </section>
           <div id="drop-overlay" class="drop-overlay hidden">Drop a model file</div>
           <!-- Object context menu (feature: context menu) -->
           <div id="context-menu" class="context-menu hidden" role="menu" aria-label="Object menu"></div>
@@ -2240,7 +2251,7 @@
         </main>
         <footer id="statusbar">
           <div id="model-info" class="model-info" role="status" aria-live="polite">No model loaded</div>
-          <div id="gpu-info" class="model-info gpu-info" role="status" title="WebGL renderer"></div>
+          <span id="dimensions"></span><div id="gpu-info" class="model-info gpu-info" role="status" title="WebGL renderer"></div>
           <div id="history-status" class="status history-status" role="status" aria-live="polite"></div>
         </footer>
       </div>

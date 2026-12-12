@@ -1,0 +1,44 @@
+body { font-size: 14px; }
+#sidebar > * { flex-shrink: 0; }
+#sidebar label, #sidebar .hint, #sidebar .btn, #sidebar input, #sidebar select { font-size: 12px; }
+#sidebar .panel { border-color: transparent; }
+#sidebar .panel:hover, #sidebar .panel[open] { border-color: var(--border); }
+#resize-tools { width: 5px; cursor: ew-resize; touch-action: none; background: var(--bg-surface); }
+#resize-tools:hover, #resize-tools:focus { background: #508eff; }
+.tools-closed #sidebar, .tools-closed #resize-tools, #gpu-info,
+[data-workspace="print"] #build-subtabs, #workflow:empty, #studio-message:empty { display: none; }
+#dimensions { font: 12px monospace; white-space: nowrap; }
+#source-units { display: flex; align-items: center; justify-content: space-between; }
+#topbar { overflow-x: auto; }
+#topbar > * { flex-shrink: 0; }
+#topbar .tab { padding: 6px 10px; }
+#viewport-wrap { min-width: 0; }
+#welcome { position: absolute; inset: 0; overflow: auto; padding: clamp(16px,5vw,72px); background: radial-gradient(ellipse at top,#202c41,#10141d 80%); color: #f1f5ff; }
+#welcome:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: safe center; }
+#welcome h2 { font-size: clamp(22px,3vw,38px); letter-spacing: -.04em; margin: 0; }
+#welcome p { color: #b1c2dc; margin: 8px 0 26px; }
+#journeys { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(195px,100%),1fr)); width: min(740px,100%); gap: 12px; }
+#journeys button, .library-card { display: grid; gap: 6px; border: 1px solid #38445b; background: #1c2535; color: inherit; text-align: left; padding: 16px; border-radius: 10px; cursor: pointer; }
+#journeys button:hover, .library-card:hover { background: #253755; border-color: #618dff; }
+#journeys .ic { width: 25px; height: 25px; color: #8ab3ff; margin-bottom: 8px; }
+#journeys small { font-size: 12px; color: #b1c2dc; }
+.studio-tools, .studio-tools details[open], #catalog-list { display: grid; gap: 8px; }
+.studio-tools summary { padding: 9px; font-weight: 600; cursor: pointer; }
+.studio-tools input, .studio-tools select, .studio-tools textarea { min-width: 0; width: 100%; padding: 7px; background: #151c28; color: inherit; border: 1px solid #3a465a; border-radius: 5px; }
+.studio-tools label { display: grid; grid-template-columns: 1fr 45%; gap: 8px; align-items: center; }
+.library-card { width: 100%; overflow-wrap: anywhere; }
+.library-card img { width: 100%; }
+#studio-message { white-space: pre-line; overflow-wrap: anywhere; padding: 10px; background: #23324b; font-size: 13px; line-height: 1.5; }
+@media (max-width: 1200px) {
+  #topbar .brand-text, #topbar .topbar-divider, #statusbar #history-status { display: none; }
+  #topbar { gap: 5px; padding: 0 5px; }
+  #section-tabs .tab { padding: 5px 7px; }
+}
+@media (max-width: 950px) {
+  :root { --sidebar-w: 290px; --topbar-h: 84px; }
+  #topbar { flex-wrap: wrap; height: auto; }
+  #topbar .topbar-spacer { display:none; }
+  #journeys { gap: 6px; grid-template-columns: 1fr 1fr; }
+  #journeys button { padding: 9px; }
+  #welcome { padding: 12px; }
+}

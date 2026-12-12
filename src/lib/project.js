@@ -96,6 +96,16 @@ export function collectProject(viewer, options = {}) {
     const node = source.isMesh
       ? new THREE.Mesh(new THREE.BufferGeometry(), source.userData.origMaterial || source.material)
       : new THREE.Group();
+    // PMREM render targets belong to the renderer. Restore lighting via settings.
+    if (source.isMesh) {
+      const portable = material => {
+        if (!material.envMap) return material;
+        const copy = material.clone();
+        copy.envMap = null;
+        return copy;
+      };
+      node.material = Array.isArray(node.material) ? node.material.map(portable) : portable(node.material);
+    }
     node.name = source.name;
     node.position.copy(source.position);
     node.quaternion.copy(source.quaternion);

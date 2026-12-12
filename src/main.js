@@ -249,7 +249,16 @@ function activateSection(name) {
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-selected', String(on));
   }
-  show($('section-build'), name === 'build');
+  document.body.dataset.workspace = name;
+  show($('section-library'), name === 'library');
+  show($('section-build'), name === 'build' || name === 'print');
+  if (name === 'print') document.querySelector('[data-subtab="print"]').click();
+  if (name === 'build' && document.querySelector('[data-subtab="print"].active')) {
+    document.querySelector('[data-subtab="shape"]').click();
+  }
+  document.body.classList.remove('tools-closed');
+  $('sidebar').scrollTop = 0;
+  document.dispatchEvent(new CustomEvent('workspace', { detail: name }));
   show($('section-render'), name === 'render');
   show($('section-texture'), name === 'texture');
 }
@@ -688,6 +697,7 @@ $('paint-enabled').addEventListener('change', () => {
 // visibility (eye) and lock toggles. Clicking the row selects; the action
 // buttons stop propagation so they never change the selection.
 function refreshObjectList() {
+  document.dispatchEvent(new Event('studio-selection'));
   const list = $('object-list');
   list.innerHTML = '';
   // Search filter (feature: object search): case-insensitive substring match.
@@ -2787,12 +2797,13 @@ $('btn-batch-run').addEventListener('click', async () => {
   const container = document.createElement('div');
   container.style.cssText = 'position:fixed;left:-4096px;width:1600px;height:1200px';
   document.body.append(container);
-  let batchViewer;
+  let batchViewer, batchLights;
   try {
     batchViewer = new Viewer(container);
+    batchViewer.init();
     batchViewer.importScale = viewer.importScale;
     const batchMaterials = new MaterialManager();
-    const batchLights = new LightingManager(batchViewer.renderer, batchViewer.scene);
+    batchLights = new LightingManager(batchViewer.renderer, batchViewer.scene);
     const batchBackground = new BackgroundManager(batchViewer.scene);
     batchViewer.setMaterialProvider(batchMaterials.getProvider());
     await applyAppearance(batchViewer, batchMaterials, batchLights, batchBackground);
@@ -2838,6 +2849,7 @@ $('btn-batch-run').addEventListener('click', async () => {
     setStatus($('batch-status'), `Batch failed: ${e.message}`, true);
   } finally {
     btn.disabled = false;
+    batchLights?.dispose();
     batchViewer?.dispose();
     container.remove();
     batchAbort = null;
@@ -3964,6 +3976,9 @@ async function boot() {
   setTimeout(() => sample('fps@12s'), 12000);
 }
 
+import { installStudio } from './lib/studio.js';
+installStudio({ viewer, sceneManager, projectBytes, restoreProject, saveBytes, activateSection,
+  bedMmPerUnit, refreshAll, markEdited, inTauri });
 boot();
 
 // Debug hook for devtools / automated smoke tests.

@@ -1,4 +1,4 @@
-# STLWarehouse 3d build and render — Help
+# STLWarehouse Studio — Help
 
 STLWarehouse combines three workspaces that share one model and one viewport:
 **Build** (modeling tools), **Render** (materials, lighting and export) and

@@ -1,4 +1,6 @@
-# STLWarehouse 3D Build & Render
+# STLWarehouse Studio
+
+**From downloaded model to finished print.**
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078d6.svg)](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest)
@@ -7,7 +9,7 @@
 
 **Split a model that’s too big for your printer, add texture you can feel, or turn a folder of STLs into matching product images and 360° videos.**
 
-STLWarehouse is a free, open-source Windows app for people who print, customize, and share 3D models. Open a model once and switch between **Build**, **Texture**, and **Render** as you work. When you’re ready, export the parts to your slicer or save a preview to share.
+STLWarehouse is a free, open-source Windows app for people who print, customize, and share 3D models. Open a model once and switch between **Library**, **Build**, **Surface**, **Print**, and **Studio** as you work. When you’re ready, export the parts to your slicer or save a preview to share.
 
 **[Download for Windows x64](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/latest)** · [Try a sample STL](https://github.com/alexzogh/stlwarehouse-3d-build-render/raw/refs/heads/main/public/models/suzanne.stl) · [User guide](HELP.md)
 
@@ -129,7 +131,7 @@ stlwarehouse-3d-build-render/
 │   └── icon.png
 └── src-tauri/
     ├── Cargo.toml
-    ├── tauri.conf.json         # product: STLWarehouse 3d build and render
+    ├── tauri.conf.json         # product: STLWarehouse Studio
     ├── icons/                  # app icons for all bundle targets
     └── src/                    # CLI args, presets, batch file I/O, dialogs,
                                 # project I/O, autosave

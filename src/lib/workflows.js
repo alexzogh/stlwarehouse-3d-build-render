@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { analyzeObject } from './build/printability.js';
 import { planBedFitCuts } from './build/intelligent-cut.js';
-import { modifiers, evaluateStack, segment, vectorArtwork, cutAlternatives, materialize } from './operations.js';
+import { modifiers } from './modifiers.js';
+import { buildVariant } from './modifier-jobs.js';
+import { evaluateStack, segment, vectorArtwork, cutAlternatives, materialize } from './operations.js';
 import { inspect, paintMask, filamentParts } from './inspection.js';
 import { build3MF } from './threemf-export.js';
 
@@ -96,14 +98,15 @@ export function installWorkflows(context, run, reveal) {
     steps = structuredClone(obj.userData.recipe);
     draw();
   });
-  action(stack, 'Create variant · keep original', () => {
+  action(stack, 'Create variant · keep original', async () => {
     if (!steps.length) throw Error('Add a modifier first');
     const obj = selected();
     const source = viewer.getObjects().find(o => o.userData.sourceId === obj.userData.basedOn && obj.userData.basedOn) || obj;
-    const result = evaluateStack(source, steps, bedMmPerUnit());
+    const recipe = structuredClone(steps);
+    const result = await buildVariant(source, recipe, bedMmPerUnit());
     source.userData.sourceId ||= crypto.randomUUID();
     result.userData.basedOn = source.userData.sourceId;
-    result.userData.recipe = structuredClone(steps);
+    result.userData.recipe = recipe;
     variant(obj, [result], 'Variant');
     return 'Original hidden. Undo to compare or use the object list.';
   });
@@ -208,12 +211,14 @@ export function installWorkflows(context, run, reveal) {
   });
   const repair = section(['build','print'], 'Repair center');
   for (const [label,type,value] of [['Conservative','Weld (mm)',0.0001],['Balanced','Repair (mm)',0.001],['Rebuild','Rebuild (cells)',64],['Drained shell','Drained shell (mm)',2]]) {
-    action(repair,label + ' · new copy', () => {
+    action(repair,label + ' · new copy', async () => {
       const obj = selected();
-      const result = evaluateStack(obj,[{type,value,enabled:true}],bedMmPerUnit());
+      const result = await buildVariant(obj,[{type,value,enabled:true}],bedMmPerUnit());
       variant(obj,[result],label);
-      const { edges } = analyzeObject(result);
-      return edges.boundary + ' open edges · ' + edges.nonManifold + ' non-manifold';
+      const report = analyzeObject(result,{mmPerUnit:bedMmPerUnit()});
+      const edges = report.edges;
+      const volumeChange = report.volCm3 - analyzeObject(obj,{mmPerUnit:bedMmPerUnit()}).volCm3;
+      return 'Volume change ' + volumeChange.toFixed(2) + ' cm³ · ' + edges.boundary + ' open edges · ' + edges.nonManifold + ' non-manifold';
     });
   }
   action(repair,'Inspect cross section', () => reveal('clip-enabled'));

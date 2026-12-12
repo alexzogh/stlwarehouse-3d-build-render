@@ -43,6 +43,15 @@ Say you’ve downloaded a statue that’s taller than your printer. You want to 
 
 If the model already fits but needs too much support, try **Minimize supports** instead. Preview the estimated reduction in support area before you commit.
 
+## Studio workflows
+
+- **Library** stores local scene snapshots and previews. The desktop app can index a model folder without moving the originals.
+- **Build** offers reusable modifier recipes. Create a variant, compare it with the hidden source and reopen the recipe from the variant.
+- **Print** checks a model against a printer profile, shows wall samples and compares cut plans. The estimates use geometry and the selected settings. Verify the finished layout in your slicer.
+- **Studio** exports a listing ZIP with printable files, views, dimensions, numbered assembly art and your own license. Path tracing is available for a separate isometric PNG.
+
+New scenes use millimeters. Set STL / OBJ units before opening an inch or meter model. Older projects retain their recorded scale. The new project format stores nested transforms, paint, materials and camera settings. Keep a copy of your original project when exchanging files with older versions.
+
 ## More projects to try
 
 - **Give a handle some grip.** In **Surface**, wrap a pattern around the handle with cylindrical projection. Adjust the repeat and depth, then export the textured STL.

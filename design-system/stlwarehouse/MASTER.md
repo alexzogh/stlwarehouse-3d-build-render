@@ -1,4 +1,4 @@
-# STLWarehouse 3d build and render — Design System (MASTER)
+# STLWarehouse Studio — Design System (MASTER)
 
 Design tokens and component specs for the offline Tauri desktop tool.
 
@@ -41,16 +41,16 @@ for 3D selection semantics only; red for destructive; green for success.
   (system fallbacks — the app is offline; no webfont download).
 - **Numeric stack:** `"JetBrains Mono", "Cascadia Mono", Consolas, monospace`
   for transform fields, measurement labels, status readouts.
-- Scale: base 13px; panel titles 11px uppercase, letter-spacing .08em, muted;
+- Scale: base 14px; panel titles 11px uppercase, letter-spacing .08em, muted;
   brand 14px/600; status bar 11px.
 
 ## Layout
 
 - **Top command bar (48px):** brand · segmented section tabs (role=tablist) ·
   undo/redo · file actions (icon buttons) · shortcuts popover.
-- **Left tool sidebar (340px):** collapsible `<details>` panels grouped per
-  section; shared Viewport panel on top.
-- **Viewport + bottom status bar (28px):** model info left, history status right.
+- **Left tool sidebar (340px default, resizable and collapsible):** collapsible `<details>` panels grouped per
+  workspace. Library, Build, Surface, Print and Studio share a single scene.
+- **Viewport + bottom status bar (28px):** model info, dimensions, Properties inspector toggle and history. The inspector floats over the viewport on narrow displays.
 
 ## Components
 

@@ -290,7 +290,7 @@ const HELP = {
   'bed-enabled': ['Show print bed', 'Shows or hides the bed visual.'],
   'bed-preset': ['Bed preset', 'A common FDM printer bed (Ender 3, Prusa MK4, Bambu X1C, Voron 2.4, Prusa XL) or a custom size.'],
   'bed-custom': ['Custom bed', 'Width × depth of a custom bed in millimetres.'],
-  'bed-scale': ['Scene scale', 'How many millimetres one scene unit represents — the bridge between your unitless scene and real bed sizes.'],
+  'bed-scale': ['Scene scale', 'New scenes use one millimeter per unit. Change the scale only to interpret legacy geometry.'],
   'bed-drop': ['Drop selected to bed', 'Moves the selected object so it sits flat on the bed (lowest point at bed level, centred on the origin) and reports whether it fits. Undoable.'],
 
   // Build — Printability

@@ -46,7 +46,8 @@ import {
   simplifyGeometry, compactGeometry, reorderGeometry, optimizeGeometry,
 } from './lib/build/meshkernel.js';
 import { build3MF } from './lib/threemf-export.js';
-import { serializeProject, compressProject, loadProjectIntoViewer } from './lib/project.js';
+import { installDocumentController } from './lib/document-controller.js';
+import { serializeProject, loadProjectIntoViewer } from './lib/project.js';
 // Feature batch 2: pure-logic modules (wired further down). Aliases resolve
 // the two name collisions with extrude.js (heightmapToSolid) and threads.js
 // (FIT_CLASSES).
@@ -84,9 +85,8 @@ import './lib/help.js';
 import {
   getCliArgs, logFromFrontend, saveDiag, openUrl,
   listPresets, loadPreset, savePreset, deletePreset,
-  listModelsInFolder, readModelFile, readModelBytes, base64ToUint8Array, uint8ArrayToBase64,
+  listModelsInFolder, readModelFile, readModelBytes, uint8ArrayToBase64,
   pickFolder, pickModelFile, pickImageFile, saveOutputFile,
-  pickProjectFile, readProjectFile, saveAutosave, loadAutosave, hasAutosave, clearAutosave,
 } from './lib/tauri.js';
 
 const $ = (id) => document.getElementById(id);
@@ -445,6 +445,8 @@ async function loadModelFromPath(path) {
     const bytes = await readModelBytes(path);
     const name = path.split(/[\\/]/).pop();
     await viewer.loadModel(bytes.buffer, name);
+    sceneManager.history.clear();
+    markEdited();
     currentModelName = name;
     $('model-info').textContent = name;
     applySourceMaterialDefault(name);
@@ -461,6 +463,8 @@ async function loadModelFromFile(file) {
   try {
     const buf = await file.arrayBuffer();
     await viewer.loadModel(buf, file.name);
+    sceneManager.history.clear();
+    markEdited();
     currentModelName = file.name;
     $('model-info').textContent = file.name;
     applySourceMaterialDefault(file.name);
@@ -1072,121 +1076,9 @@ async function saveBytes(bytes, defaultName) {
   return defaultName;
 }
 
-let projectDirty = false;
-let revision = 0;
-function markEdited() {
-  revision++;
-  projectDirty = true;
-}
-
-function projectFields() {
-  return [...document.querySelectorAll('input[id],select[id]')].filter(el =>
-    /^(bed-|raft-mm|icut-bed|texture-|lighting-|envmap-|material-mode|pbr-|bg-|background-type|exposure|tone-mapping|profile-)/.test(el.id)
-    && el.type !== 'file');
-}
-function projectBytes() {
-  const settings = Object.fromEntries(projectFields().map(el =>
-    [el.id, el.type === 'checkbox' ? el.checked : el.value]));
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  const image = viewer.renderer.domElement;
-  canvas.height = Math.max(1,Math.round(256 * image.height / (image.width || 1)));
-  viewer._render();
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  return compressProject(viewer, { mmPerUnit: bedMmPerUnit(), settings, thumbnail: canvas.toDataURL('image/webp') });
-}
-function restoreProject(bytes) {
-  return loadProjectIntoViewer(viewer, bytes, { restore(meta) {
-    for (const el of projectFields()) {
-      const value = meta.settings?.[el.id];
-      if (value == null) continue;
-      if (el.type === 'checkbox') el.checked = value;
-      else el.value = value;
-    }
-    $('bed-mm-per-unit').value = meta.mmPerUnit ?? 10;
-    $('raft-mm-per-unit').value = $('thread-scale').value = meta.mmPerUnit ?? 10;
-    refreshBed();
-    refreshAll().catch(console.error);
-  } });
-}
-document.addEventListener('change', event => {
-  if (projectFields().includes(event.target)) markEdited();
-});
-
-$('btn-project-save').addEventListener('click', async () => {
-  try {
-    if (!sceneManager.list().length) return setStatus($('project-status'), 'Scene is empty', true);
-    setStatus($('project-status'), 'Saving…');
-    const savedRevision = revision;
-    const bytes = await projectBytes();
-    const saved = await saveBytes(bytes, 'project.swh');
-    if (saved && revision === savedRevision) projectDirty = false;
-    setStatus($('project-status'), saved ? `Saved: ${saved}` : 'Cancelled');
-  } catch (e) {
-    setStatus($('project-status'), `Save failed: ${e.message}`, true);
-  }
-});
-
-$('btn-project-open').addEventListener('click', async () => {
-  try {
-    if (!inTauri) {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = '.swh';
-      input.onchange = async () => {
-        const file = input.files[0];
-        if (!file) return;
-        try {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          sceneManager.mutate(() => restoreProject(bytes), 'Open project');
-          projectDirty = false;
-          setStatus($('project-status'), 'Opened ' + file.name);
-        } catch (error) { setStatus($('project-status'), error.message, true); }
-      };
-      input.click();
-      return;
-    }
-    const path = await pickProjectFile();
-    if (!path) return;
-    setStatus($('project-status'), 'Opening…');
-    const b64 = await readProjectFile(path);
-    const bytes = base64ToUint8Array(b64);
-    sceneManager.mutate(() => { restoreProject(bytes); });
-    projectDirty = false;
-    setStatus($('project-status'), `Opened: ${baseName(path)} (${sceneManager.list().length} objects)`);
-  } catch (e) {
-    setStatus($('project-status'), `Open failed: ${e.message}`, true);
-  }
-});
-
-const AUTOSAVE_INTERVAL_MS = 2 * 60 * 1000;
-
-function startAutosave() {
-  setInterval(async () => {
-    if (!inTauri || !$('autosave-enabled').checked || !projectDirty) return;
-    if (!sceneManager.list().length) return;
-    try {
-      const savedRevision = revision;
-      const bytes = await projectBytes();
-      await saveAutosave(uint8ArrayToBase64(bytes));
-      if (revision === savedRevision) projectDirty = false;
-      setStatus($('project-status'), 'Autosaved');
-    } catch { /* autosave failures are non-fatal */ }
-  }, AUTOSAVE_INTERVAL_MS);
-}
-
-async function restoreAutosaveIfNeeded() {
-  if (!inTauri) return;
-  try {
-    if (!(await hasAutosave())) return;
-    const b64 = await loadAutosave();
-    const bytes = base64ToUint8Array(b64);
-    const n = restoreProject(bytes);
-    if (!n) return;
-    refreshObjectList();
-    setStatus($('project-status'), `Restored autosave (${n} objects)`);
-  } catch { /* corrupt or missing autosave — ignore */ }
-}
+const { markEdited, projectBytes, restoreProject, startAutosave, restoreAutosaveIfNeeded } =
+  installDocumentController({ viewer, sceneManager, inTauri, setStatus, saveBytes, baseName,
+    bedMmPerUnit, refreshBed, refreshAll, refreshObjectList });
 
 // ---------------------------------------------------------------------------
 // Wire: metric threads (feature: thread generator + fit calculator)
@@ -1579,8 +1471,7 @@ $('btn-export-selected-stl').addEventListener('click', async () => {
 // Boot-time wiring for the new sidebar features.
 initBuildSubtabs();
 renderRecentFiles();
-startAutosave();
-restoreAutosaveIfNeeded();
+
 
 // ---------------------------------------------------------------------------
 // Wire: Build — primitives
@@ -4028,6 +3919,9 @@ async function boot() {
   } catch (e) {
     logFromFrontend(`boot error: ${e}`);
   }
+
+  startAutosave();
+  await restoreAutosaveIfNeeded();
 
   // Diagnostic: sample steady-state FPS + BVH build time once the UI has
   // settled (and again later), so large-model slowness can be pinned to

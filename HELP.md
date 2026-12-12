@@ -25,8 +25,8 @@ Use **Library** to keep local snapshots, **Build** for geometry, **Surface** for
 
 1. **Modifiers**. Add steps and create a variant. Select the variant and choose Edit selected variant to change its steps. Keep the hidden original for recalculation.
 2. **Prepare for printing**. Select a model and run Print assistant. Read the bed fit, overhang and edge report before choosing an action.
-3. **Library**. Save a scene with tags. Search or favorite a card to find it later. Local storage belongs to this device. Use a project file for a portable copy.
-4. **Multi-axis segmentation**. Choose a cut order and hardware. The tool splits oversized axes in sequence. Check each resulting part for fit.
+3. **Library**. Save a scene with tags. On Windows, Index a model folder catalogs files in place and skips byte-identical duplicates. Search or favorite a card to find it later. Local storage belongs to this device. Use a project file for a portable copy.
+4. **Multi-axis segmentation**. Compare balanced, fewest-part and least-overhang plans. Choose a cut order and hardware. The tool splits oversized axes in sequence. Check each resulting part for fit.
 5. **Photography**. Choose a lighting and backdrop preset. Use the existing screenshot and turntable controls for the current view.
 6. **Thickness**. Sample inward from face centers. Gray means no hit. Inspect thin regions manually, especially around open edges.
 7. **Hardware**. Pick pins, magnets or screws in Multi-axis segmentation. Check the clearances with a test print.
@@ -37,7 +37,7 @@ Use **Library** to keep local snapshots, **Build** for geometry, **Surface** for
 12. **Texture layers**. Add Ridges or Crosshatch to a modifier recipe. Dense geometry gives finer detail.
 13. **Recipes**. Save a step list locally and load it on a second model. Saving again replaces the local preset.
 14. **Assembly**. Include your assembly notes in Publish. The archive contains an exploded image and numbered part list.
-15. **Printer and material**. Store your current build volume, clearance, support angle, wall threshold and material with Save profile.
+15. **Printer and material**. Store build volume, clearance, angle, wall threshold, nozzle, layer height, density and cost with Save profile. Print a calibration cube and enter its measured side to compensate a selected copy.
 16. **Path tracing**. Set a sample count and export an isometric PNG. It uses a dedicated lighting rig. More samples reduce noise.
 17. **Drainage**. Create a drained shell and check the holes using Cross section. Check for sealed cavities before printing.
 18. **Comparison**. Ctrl-select two objects. Compare measures the active surface against the other mesh at triangle centers in their current positions.

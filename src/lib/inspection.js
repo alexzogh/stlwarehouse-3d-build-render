@@ -29,7 +29,7 @@ export async function inspect(source, other, wall, mm, progress, signal) {
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true }));
     const legend = other ? 'Green < 0.01 mm, orange below threshold, red above'
       : result.thin + ' thin faces (red), orange marginal, green passing, blue thick';
-    return { mesh, report: 'Face-center samples: ' + result.min.toFixed(3) + ' to ' + result.max.toFixed(3) +
+    return { mesh, report: result.changes + 'Face-center samples: ' + result.min.toFixed(3) + ' to ' + result.max.toFixed(3) +
       ' mm · ' + result.unknown + ' unresolved (gray). ' + legend };
   } finally {
     worker.terminate();

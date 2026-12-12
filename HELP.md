@@ -44,6 +44,14 @@ Use **Library** to keep local snapshots, **Build** for geometry, **Surface** for
 19. **Slicer handoff**. Choose a slicer installed in the default Windows location. For other installations, export 3MF and open it manually.
 20. **Publishing**. Show the parts to include, enter your license and instructions and create the ZIP. It contains printable files, metadata, listing photos and optional video.
 
+## Windows processing and file compatibility
+
+- Open multi-file 3MF assemblies in the desktop app. Studio reads component files packaged inside the archive. Keep the original slicer project for printer-specific settings, supports and material assignments. After export, confirm the dimensions, bed position and filament assignments in the slicer.
+- Use closed, outward-facing solids for Boolean, segmentation and shell tools. Repair open edges before retrying a failed operation. Keep a project copy before changing topology. Newly generated faces can lose paint and UV coordinates.
+- Wall and comparison views sample triangle centers. Comparison measures from the active part to the reference. Swap selections to check the other direction. Narrow defects between samples can be missed.
+- Save a project for a portable copy. A second save can reuse compressed geometry in memory. Every saved project still contains its own data. Recovery keeps the two most recent completed autosaves.
+- Video export can stream frames to a local FFmpeg installation with the libx264 encoder. Studio checks its own directory, Program Files/ffmpeg/bin and the local WinGet links directory. If it finds no executable, it uses the bundled WebAssembly encoder.
+
 ## Build
 
 ### Objects

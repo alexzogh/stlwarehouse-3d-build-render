@@ -5,7 +5,7 @@ import {
   saveBatchOutput,
   uint8ArrayToBase64,
 } from './tauri.js';
-import { render360Video, modelBaseName } from './export.js';
+import { render360Video } from './export.js';
 
 export const BatchActions = {
   SCREENSHOT: 'screenshot',
@@ -46,6 +46,7 @@ export async function runBatch(options) {
 
   const models = await listModelsInFolder(folder);
   const results = [];
+  const outputFolder = folder + '/Studio renders/' + crypto.randomUUID();
 
   for (let i = 0; i < models.length; i++) {
     if (signal?.aborted) break;
@@ -70,8 +71,8 @@ export async function runBatch(options) {
           const blob = await viewer.captureFrame();
           if (!blob) throw new Error('Screenshot capture failed');
           const buf = new Uint8Array(await blob.arrayBuffer());
-          const name = `${modelBaseName(model.name)}-render.png`;
-          const path = await saveBatchOutput(folder, name, uint8ArrayToBase64(buf));
+          const name = `${model.name}-render.png`;
+          const path = await saveBatchOutput(outputFolder, name, uint8ArrayToBase64(buf));
           outputs.push({ action, path });
           onModelProgress?.(model, i, models.length, action, 1);
         } else if (action === BatchActions.VIDEO360) {
@@ -80,12 +81,13 @@ export async function runBatch(options) {
             onProgress: (ratio) =>
               onModelProgress?.(model, i, models.length, action, ratio),
           });
-          const name = `${modelBaseName(model.name)}-360.mp4`;
-          const path = await saveBatchOutput(folder, name, uint8ArrayToBase64(mp4));
+          const name = `${model.name}-360.mp4`;
+          const path = await saveBatchOutput(outputFolder, name, uint8ArrayToBase64(mp4));
           outputs.push({ action, path });
         }
       }
 
+      if (signal?.aborted) break;
       onModelDone?.(model, i, models.length, outputs);
       results.push({ model, ok: true, outputs });
     } catch (e) {

@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 
 export const PROJECT_FORMAT = 'swh-project';
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 
 // ---------------------------------------------------------------------------
 // Geometry bin encode / decode
@@ -90,43 +90,57 @@ export function collectProject(viewer, options = {}) {
   const bins = new Map();
   let binIndex = 0;
 
+  // Let Three serialize the material/texture graph, keeping large vertex buffers
+  // outside JSON. Use lightweight nodes so live geometry and helpers stay untouched.
+  function encodeNode(source, meshes) {
+    const node = source.isMesh
+      ? new THREE.Mesh(new THREE.BufferGeometry(), source.userData.origMaterial || source.material)
+      : new THREE.Group();
+    node.name = source.name;
+    node.position.copy(source.position);
+    node.quaternion.copy(source.quaternion);
+    node.scale.copy(source.scale);
+    node.updateMatrix();
+    node.visible = source.visible;
+    const { origMaterial, ...data } = source.userData;
+    node.userData = { ...data };
+    if (source.isMesh) {
+      const g = source.geometry;
+      const bin = `geo/${binIndex++}.bin`;
+      bins.set(bin, encodeGeometryBin(g));
+      const attributes = {};
+      for (const [name, attr] of Object.entries(g.attributes)) {
+        if (name === 'position') continue;
+        const array = attr.isInterleavedBufferAttribute ? attr.clone().array : attr.array;
+        const path = `${bin}.${Object.keys(attributes).length}`;
+        bins.set(path, new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
+        attributes[name] = { path, type: array.constructor.name, size: attr.itemSize, normalized: attr.normalized };
+      }
+      node.userData.geometryRecord = meshes.length;
+      meshes.push({ bin, attributes, groups: g.groups, indexed: !!g.index });
+    }
+    for (const child of source.children) {
+      if (!child.userData.isEdgeOverlay && !child.isHelper) node.add(encodeNode(child, meshes));
+    }
+    return node;
+  }
+
   for (const obj of viewer.getObjects()) {
     const meshes = [];
-    let meshIndex = 0;
-    obj.traverse((child) => {
-      if (!child.isMesh) return;
-      const g = child.geometry;
-      if (!g || !g.getAttribute('position')) return;
-      const binName = `geo/${binIndex}.bin`;
-      bins.set(binName, encodeGeometryBin(g));
-      meshes.push({
-        bin: binName,
-        vertexCount: g.getAttribute('position').count,
-        indexCount: g.getIndex() ? g.getIndex().count : g.getAttribute('position').count,
-      });
-      binIndex++;
-      meshIndex++;
-    });
-    if (!meshes.length) continue; // skip empty groups
-
-    objects.push({
-      name: obj.userData?.sceneName || obj.name || `Object ${objects.length + 1}`,
-      position: obj.position.toArray(),
-      quaternion: obj.quaternion.toArray(),
-      scale: obj.scale.toArray(),
-      visible: obj.visible !== false,
-      locked: !!obj.userData?.locked,
-      hidden: !!obj.userData?.hidden,
-      matColor: obj.userData?.matColor ?? null,
-      meshes,
-    });
+    const tree = encodeNode(obj, meshes).toJSON();
+    objects.push({ name: obj.userData.sceneName || obj.name, tree, meshes });
   }
 
   const meta = {
     format: PROJECT_FORMAT,
     version: PROJECT_VERSION,
     savedAt: new Date().toISOString(),
-    mmPerUnit: options.mmPerUnit ?? 10,
+    mmPerUnit: options.mmPerUnit ?? 1,
+    settings: options.settings,
+    camera: viewer.camera && viewer.controls ? {
+      position: viewer.camera.position.toArray(), target: viewer.controls.target.toArray(),
+      zoom: viewer.camera.zoom, orthographic: !!viewer.camera.isOrthographicCamera,
+    } : null,
     bed: options.bed ?? null,
     objects,
   };
@@ -148,6 +162,7 @@ export function parseProjectZip(bytes) {
   const json = files['project.json'];
   if (!json) throw new Error('Not a valid .swh project (missing project.json)');
   const meta = JSON.parse(strFromU8(json));
+  if (![1, PROJECT_VERSION].includes(meta.version)) throw new Error('Unsupported project version');
   if (meta.format !== PROJECT_FORMAT) {
     throw new Error(`Unsupported project format: ${meta.format}`);
   }
@@ -169,6 +184,31 @@ export function serializeProject(viewer, options = {}) {
 export function objectsFromProject({ meta, bins }) {
   const groups = [];
   for (const rec of meta.objects) {
+    if (meta.version === 2) {
+      const group = new THREE.ObjectLoader().parse(rec.tree);
+      const types = { Float32Array, Float64Array, Uint8Array, Uint16Array, Uint32Array,
+        Int8Array, Int16Array, Int32Array, Uint8ClampedArray };
+      group.traverse(node => {
+        if (!node.isMesh) return;
+        const item = rec.meshes[node.userData.geometryRecord];
+        delete node.userData.geometryRecord;
+        const geo = decodeGeometryBin(bins.get(item.bin));
+        if (!item.indexed) geo.setIndex(null);
+        for (const [name, attr] of Object.entries(item.attributes)) {
+          const bytes = bins.get(attr.path);
+          if (!bytes || !Object.hasOwn(types, attr.type)) throw new Error('Invalid attribute ' + name);
+          const array = new types[attr.type](bytes.slice().buffer);
+          if (array.length !== geo.attributes.position.count * attr.size) throw new Error('Invalid attribute length');
+          geo.setAttribute(name, new THREE.BufferAttribute(array, attr.size, attr.normalized));
+        }
+        geo.groups = item.groups;
+        node.geometry = geo;
+        node.userData.origMaterial = node.material;
+      });
+      group.userData.sceneName = rec.name;
+      groups.push(group);
+      continue;
+    }
     const group = new THREE.Group();
     group.name = rec.name;
     group.userData.sceneName = rec.name;
@@ -209,6 +249,18 @@ export function loadProjectIntoViewer(viewer, bytes, options = {}) {
   }
   viewer.modelBBox.setFromObject(viewer.model);
   viewer.applyMaterial();
-  if (options.fit !== false) viewer.fitCamera();
+  options.restore?.(parsed.meta);
+  if (options.fit !== false) {
+    const view = parsed.meta.camera;
+    viewer.fitCamera();
+    if (view && viewer.controls) {
+      viewer.setOrthographic?.(view.orthographic);
+      viewer.camera.position.fromArray(view.position);
+      viewer.controls.target.fromArray(view.target);
+      viewer.camera.zoom = view.zoom;
+      viewer.camera.updateProjectionMatrix();
+      viewer.controls.update();
+    }
+  }
   return groups.length;
 }

@@ -95,6 +95,7 @@ const $ = (id) => document.getElementById(id);
 // Core objects
 // ---------------------------------------------------------------------------
 const viewer = new Viewer($('canvas-container'));
+$('import-units').onchange = () => { viewer.importScale = Number($('import-units').value); };
 const materials = new MaterialManager();
 const lighting = new LightingManager(viewer.renderer, viewer.scene);
 const background = new BackgroundManager(viewer.scene);
@@ -342,6 +343,10 @@ async function applyPresetState(state) {
 
 // Re-apply every manager from the current UI state.
 async function refreshAll() {
+  await applyAppearance(viewer, materials, lighting, background);
+}
+
+async function applyAppearance(viewer, materials, lighting, background) {
   // Material
   materials.setMode($('material-mode').value);
   materials.setPreset($('pbr-preset').value);
@@ -460,7 +465,7 @@ async function addModelToScene(file) {
     const buf = await file.arrayBuffer();
     const { object } = await viewer.parseModelData(buf, file.name);
     sceneManager.mutate(() => {
-      viewer.addObject(object, file.name, { normalize: true });
+      viewer.addObject(object, file.name, { normalize: true, fit: true });
     });
     applySourceMaterialDefault(file.name);
     viewer.applyMaterial();
@@ -738,7 +743,7 @@ function refreshObjectList() {
         preColorSnapshot = null;
         refreshHistoryStatus();
       }
-      projectDirty = true; // feature: autosave
+      markEdited(); // feature: autosave
     });
 
     const eye = document.createElement('button');
@@ -823,7 +828,7 @@ function refreshHistoryStatus() {
 sceneManager.onChanged = () => {
   refreshObjectList();
   syncTransformInputs();
-  projectDirty = true; // feature: autosave — any scene change dirties the project
+  markEdited(); // feature: autosave — any scene change dirties the project
   // Keep the cross-section cut aligned with the (possibly new) model bbox.
   if ($('clip-enabled').checked) updateClip();
   // Keep the bed's utilization readout current.
@@ -1039,14 +1044,48 @@ async function saveBytes(bytes, defaultName) {
 }
 
 let projectDirty = false;
+let revision = 0;
+function markEdited() {
+  revision++;
+  projectDirty = true;
+}
+
+function projectFields() {
+  return [...document.querySelectorAll('input[id],select[id]')].filter(el =>
+    /^(bed-|raft-mm|icut-bed|texture-|lighting-|envmap-|material-mode|pbr-|bg-|background-type|exposure|tone-mapping|profile-)/.test(el.id)
+    && el.type !== 'file');
+}
+function projectBytes() {
+  const settings = Object.fromEntries(projectFields().map(el =>
+    [el.id, el.type === 'checkbox' ? el.checked : el.value]));
+  return serializeProject(viewer, { mmPerUnit: bedMmPerUnit(), settings });
+}
+function restoreProject(bytes) {
+  return loadProjectIntoViewer(viewer, bytes, { restore(meta) {
+    for (const el of projectFields()) {
+      const value = meta.settings?.[el.id];
+      if (value == null) continue;
+      if (el.type === 'checkbox') el.checked = value;
+      else el.value = value;
+    }
+    $('bed-mm-per-unit').value = meta.mmPerUnit ?? 10;
+    $('raft-mm-per-unit').value = meta.mmPerUnit ?? 10;
+    refreshBed();
+    refreshAll().catch(console.error);
+  } });
+}
+document.addEventListener('change', event => {
+  if (projectFields().includes(event.target)) markEdited();
+});
 
 $('btn-project-save').addEventListener('click', async () => {
   try {
     if (!sceneManager.list().length) return setStatus($('project-status'), 'Scene is empty', true);
     setStatus($('project-status'), 'Saving…');
-    const bytes = serializeProject(viewer);
+    const savedRevision = revision;
+    const bytes = projectBytes();
     const saved = await saveBytes(bytes, 'project.swh');
-    projectDirty = false;
+    if (saved && revision === savedRevision) projectDirty = false;
     setStatus($('project-status'), saved ? `Saved: ${saved}` : 'Cancelled');
   } catch (e) {
     setStatus($('project-status'), `Save failed: ${e.message}`, true);
@@ -1061,7 +1100,7 @@ $('btn-project-open').addEventListener('click', async () => {
     setStatus($('project-status'), 'Opening…');
     const b64 = await readProjectFile(path);
     const bytes = base64ToUint8Array(b64);
-    sceneManager.mutate(() => { loadProjectIntoViewer(viewer, bytes); });
+    sceneManager.mutate(() => { restoreProject(bytes); });
     projectDirty = false;
     setStatus($('project-status'), `Opened: ${baseName(path)} (${sceneManager.list().length} objects)`);
   } catch (e) {
@@ -1076,9 +1115,10 @@ function startAutosave() {
     if (!inTauri || !$('autosave-enabled').checked || !projectDirty) return;
     if (!sceneManager.list().length) return;
     try {
-      const bytes = serializeProject(viewer);
+      const savedRevision = revision;
+      const bytes = projectBytes();
       await saveAutosave(uint8ArrayToBase64(bytes));
-      projectDirty = false;
+      if (revision === savedRevision) projectDirty = false;
       setStatus($('project-status'), 'Autosaved');
     } catch { /* autosave failures are non-fatal */ }
   }, AUTOSAVE_INTERVAL_MS);
@@ -1090,7 +1130,7 @@ async function restoreAutosaveIfNeeded() {
     if (!(await hasAutosave())) return;
     const b64 = await loadAutosave();
     const bytes = base64ToUint8Array(b64);
-    const n = loadProjectIntoViewer(viewer, bytes);
+    const n = restoreProject(bytes);
     if (!n) return;
     refreshObjectList();
     setStatus($('project-status'), `Restored autosave (${n} objects)`);
@@ -1179,7 +1219,7 @@ function currentBedPreset() {
 }
 
 function bedMmPerUnit() {
-  return Math.min(1000, Math.max(0.1, parseFloat($('bed-mm-per-unit').value) || 10));
+  return Math.min(1000, Math.max(0.1, parseFloat($('bed-mm-per-unit').value) || 1));
 }
 
 function bedSizeMm() {
@@ -2744,8 +2784,18 @@ $('btn-batch-run').addEventListener('click', async () => {
   let done = 0;
   let total = 0;
   let errors = 0;
-
+  const container = document.createElement('div');
+  container.style.cssText = 'position:fixed;left:-4096px;width:1600px;height:1200px';
+  document.body.append(container);
+  let batchViewer;
   try {
+    batchViewer = new Viewer(container);
+    batchViewer.importScale = viewer.importScale;
+    const batchMaterials = new MaterialManager();
+    const batchLights = new LightingManager(batchViewer.renderer, batchViewer.scene);
+    const batchBackground = new BackgroundManager(batchViewer.scene);
+    batchViewer.setMaterialProvider(batchMaterials.getProvider());
+    await applyAppearance(batchViewer, batchMaterials, batchLights, batchBackground);
     const models = await listModelsInFolder(batchFolder);
     total = models.length;
     setStatus($('batch-status'), `Running batch on ${total} model(s)…`);
@@ -2753,8 +2803,7 @@ $('btn-batch-run').addEventListener('click', async () => {
     const results = await runBatch({
       folder: batchFolder,
       actions,
-      viewer,
-      applyPreset: () => refreshAll(),
+      viewer: batchViewer,
       videoOptions: videoOptionsFromUI(),
       signal: batchAbort.signal,
       onModelStart: (model, i, n) => {
@@ -2789,6 +2838,8 @@ $('btn-batch-run').addEventListener('click', async () => {
     setStatus($('batch-status'), `Batch failed: ${e.message}`, true);
   } finally {
     btn.disabled = false;
+    batchViewer?.dispose();
+    container.remove();
     batchAbort = null;
     setTimeout(() => show($('batch-progress'), false), 3000);
   }
@@ -3280,7 +3331,7 @@ $('btn-build-raft').addEventListener('click', () => {
   if (!sel) return setStatus($('raft-status'), 'Select an object first', true);
   try {
     const raft = buildRaft(sel, {
-      mmPerUnit: parseFloat($('raft-mm-per-unit').value) || 10,
+      mmPerUnit: parseFloat($('raft-mm-per-unit').value) || 1,
       thicknessMm: parseFloat($('raft-thickness').value) || 0.3,
       marginMm: parseFloat($('raft-margin').value) || 4,
     });
@@ -3299,7 +3350,7 @@ $('btn-build-brim').addEventListener('click', () => {
   if (!sel) return setStatus($('raft-status'), 'Select an object first', true);
   try {
     const brim = buildBrim(sel, {
-      mmPerUnit: parseFloat($('raft-mm-per-unit').value) || 10,
+      mmPerUnit: parseFloat($('raft-mm-per-unit').value) || 1,
       widthMm: parseFloat($('brim-width').value) || 8,
     });
     if (!brim) return setStatus($('raft-status'), 'Object has no footprint', true);

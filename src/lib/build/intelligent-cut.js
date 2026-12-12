@@ -38,7 +38,7 @@ export function planBedFitCuts(object, options = {}) {
   if (!isFinite(box.min.x) || !isFinite(box.min.y) || !isFinite(box.min.z)) {
     throw new Error('Fit-to-bed needs an object with geometry');
   }
-  const mm = Math.max(options.mmPerUnit ?? 10, 1e-6);
+  const mm = Math.max(options.mmPerUnit ?? 1, 1e-6);
   const limit = {
     x: Math.max(options.bedW ?? 220, 1) / mm,
     y: Math.max(options.bedH ?? 250, 1) / mm,

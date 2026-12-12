@@ -83,6 +83,33 @@ export class History {
 // Geometry is cloned at capture time so later in-place mutations — or full
 // geometry swaps by build tools (subdivision, decimation, emboss) — cannot
 // corrupt the snapshot.
+// One immutable copy per geometry revision, shared across transform-only edits.
+// Compare the buffers as some geometry tools write arrays without bumping version.
+const snapshots = new WeakMap();
+function sameAttribute(a, b) {
+  if (!a || !b) return a === b;
+  if (a.isInterleavedBufferAttribute || a.itemSize !== b.itemSize ||
+      a.normalized !== b.normalized || a.count !== b.count ||
+      a.array.constructor !== b.array.constructor) return false;
+  for (let i = 0; i < a.array.length; i++) {
+    if (a.array[i] !== b.array[i]) return false;
+  }
+  return true;
+}
+
+function snapshotGeometry(g) {
+  const copy = snapshots.get(g);
+  const keys = Object.keys(g.attributes);
+  if (copy && keys.length === Object.keys(copy.attributes).length &&
+      keys.every(key => sameAttribute(g.attributes[key], copy.attributes[key])) &&
+      sameAttribute(g.index, copy.index) &&
+      JSON.stringify(g.groups) === JSON.stringify(copy.groups) &&
+      JSON.stringify(g.drawRange) === JSON.stringify(copy.drawRange)) return copy;
+  const next = g.clone();
+  snapshots.set(g, next);
+  return next;
+}
+
 export function captureScene(viewer) {
   const objects = [];
   for (const obj of viewer.getObjects()) {
@@ -90,7 +117,7 @@ export function captureScene(viewer) {
     eachMesh(obj, (mesh) => {
       const g = mesh.geometry;
       if (!g || !g.getAttribute('position')) return;
-      meshes.push({ mesh, geometry: g.clone() });
+      meshes.push({ mesh, geometry: snapshotGeometry(g) });
     });
     objects.push({
       ref: obj,
@@ -140,7 +167,8 @@ export function restoreScene(viewer, state) {
       const restored = m.geometry.clone();
       if (current && current !== restored) current.dispose();
       m.mesh.geometry = restored;
-      restored.computeVertexNormals();
+      snapshots.set(restored, m.geometry);
+      if (!restored.attributes.normal) restored.computeVertexNormals();
       restored.computeBoundingBox();
       restored.computeBoundingSphere();
     }

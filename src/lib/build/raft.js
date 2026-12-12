@@ -13,7 +13,7 @@ import { footprintOf } from './printbed.js';
 export function buildRaft(object, options = {}) {
   const fp = footprintOf(object);
   if (!fp) return null;
-  const mm = Math.max(0.01, options.mmPerUnit || 10);
+  const mm = Math.max(0.01, options.mmPerUnit || 1);
   const thickness = (options.thicknessMm ?? 0.3) / mm;
   const margin = (options.marginMm ?? 4) / mm;
   const w = fp.width + margin * 2;
@@ -45,7 +45,7 @@ export function buildRaft(object, options = {}) {
 export function buildBrim(object, options = {}) {
   const fp = footprintOf(object);
   if (!fp) return null;
-  const mm = Math.max(0.01, options.mmPerUnit || 10);
+  const mm = Math.max(0.01, options.mmPerUnit || 1);
   const width = (options.widthMm ?? 8) / mm;
   const thickness = (options.thicknessMm ?? 0.2) / mm;
   if (width <= 0) return null;

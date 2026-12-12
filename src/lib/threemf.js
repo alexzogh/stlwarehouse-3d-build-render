@@ -9,9 +9,7 @@
 //   - applies per-item 3x4 transforms,
 //   - resolves colors from object <color>, <colorgroup> and <basematerials>.
 //
-// Limitations: texture2d images are not mapped (geometry + color only), and
-// the model `unit` is ignored because the viewer normalizes every model to a
-// consistent size anyway.
+// Geometry and colors only. Texture2d images are not mapped.
 import * as THREE from 'three';
 import { unzipSync, strFromU8 } from 'fflate';
 
@@ -247,6 +245,11 @@ export function parseThreeMF(data) {
   }
 
   const modelEl = findDeep(doc.documentElement, 'model') || doc.documentElement;
+  const unit = modelEl.getAttribute('unit') || 'millimeter';
+  const factor = new Map(Object.entries({
+    micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000,
+  })).get(unit);
+  if (!factor) throw new Error('Unsupported 3MF unit ' + unit);
   const resources = child(modelEl, 'resources');
   const build = child(modelEl, 'build');
 
@@ -349,6 +352,7 @@ export function parseThreeMF(data) {
     const ctx = resolveColorContext(objData, colorGroups, baseMaterials);
     const geo = buildGeometry(objData, ctx, hasColors);
     if (item.transform) geo.applyMatrix4(item.transform);
+    geo.scale(factor, factor, factor);
 
     const mesh = new THREE.Mesh(geo, hasColors ? vcMaterial : new THREE.MeshStandardMaterial());
     mesh.name = objData.name || `object_${item.objectid}`;

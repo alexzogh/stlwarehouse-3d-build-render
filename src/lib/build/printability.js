@@ -68,7 +68,7 @@ export function surfaceArea(geometry) {
 // Analyse one object. options: { mmPerUnit, bedHalfW, bedHalfD, overhangDeg }.
 // Returns a report object (all lengths in mm, volumes in cm³ unless noted).
 export function analyzeObject(object, options = {}) {
-  const mm = Math.max(options.mmPerUnit ?? 10, 1e-6);
+  const mm = Math.max(options.mmPerUnit ?? 1, 1e-6);
   const overhangDeg = Math.min(89, Math.max(1, options.overhangDeg ?? 45));
   const sinT = Math.sin((overhangDeg * Math.PI) / 180);
 
@@ -169,7 +169,7 @@ export function analyzeObject(object, options = {}) {
 
 // Render one report as Markdown.
 export function renderReport(r, options = {}) {
-  const mm = options.mmPerUnit ?? 10;
+  const mm = options.mmPerUnit ?? 1;
   const bed = options.bedLabel ? ` on a ${options.bedLabel}` : '';
   const lines = [];
   lines.push(`# Printability report — ${r.name}`);

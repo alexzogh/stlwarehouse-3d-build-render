@@ -156,6 +156,9 @@
     <div id="main-row">
       <!-- ======================= Tool sidebar ======================= -->
       <aside id="sidebar">
+        <label class="field" id="source-units">STL / OBJ units
+          <select id="import-units"><option value="1">Millimeters</option><option value="25.4">Inches</option><option value="10">Centimeters</option><option value="1000">Meters</option></select>
+        </label>
         <!-- Shared: viewport -->
         <details class="panel" open>
           <summary>
@@ -493,7 +496,7 @@
                 </div>
                 <label class="field">
                   <span>Scene scale (mm per unit)</span>
-                  <input type="number" id="thread-scale" min="0.1" max="1000" step="0.5" value="10" />
+                  <input type="number" id="thread-scale" min="0.1" max="1000" step="0.5" value="1" />
                 </label>
                 <div class="btn-row">
                   <button id="btn-thread-generate" class="btn btn-primary">
@@ -600,7 +603,7 @@
                 </div>
                 <label class="field">
                   <span>Scene scale (mm per unit)</span>
-                  <input type="number" id="bed-mm-per-unit" min="0.1" max="1000" step="0.5" value="10" />
+                  <input type="number" id="bed-mm-per-unit" min="0.1" max="1000" step="0.5" value="1" />
                 </label>
                 <div class="btn-row">
                   <button id="btn-bed-drop" class="btn">
@@ -717,7 +720,7 @@
                 <p class="hint">Builds real adhesion geometry under (raft) or around (brim) the selected object's footprint, sized in millimetres.</p>
                 <label class="field">
                   <span>Scene scale (mm per unit)</span>
-                  <input type="number" id="raft-mm-per-unit" min="0.1" max="1000" step="0.5" value="10" />
+                  <input type="number" id="raft-mm-per-unit" min="0.1" max="1000" step="0.5" value="1" />
                 </label>
                 <div id="raft-fields">
                   <div class="transform-grid">

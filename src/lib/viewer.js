@@ -61,6 +61,7 @@ const TONE_MAP_THREE = {
 export class Viewer {
   constructor(container) {
     this.container = container;
+    this.importScale = 1;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.01, 5000);
     this.camera.position.set(3, 2, 3);
@@ -469,13 +470,16 @@ export class Viewer {
     if (type === 'STL') {
       const loader = new STLLoader();
       const geometry = loader.parse(data);
+      geometry.scale(this.importScale, this.importScale, this.importScale);
       geometry.computeVertexNormals();
       return { type, object: new THREE.Mesh(geometry, new THREE.MeshStandardMaterial()) };
     }
     if (type === 'OBJ') {
       const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
       const loader = new OBJLoader();
-      return { type, object: loader.parse(text) };
+      const object = loader.parse(text);
+      object.scale.multiplyScalar(this.importScale);
+      return { type, object };
     }
     if (type === 'GLB') {
       // GLTFLoader.parse only accepts string or ArrayBuffer; the Tauri
@@ -483,6 +487,7 @@ export class Viewer {
       const loader = new GLTFLoader();
       const gltf = await loader.parseAsync(toArrayBuffer(data), '');
       const object = gltf.scene;
+      object.scale.multiplyScalar(1000); // glTF uses metres
       // Remember the authored materials (with their textures) so the
       // "Original" material mode can restore them.
       object.traverse((obj) => {
@@ -505,16 +510,8 @@ export class Viewer {
 
     this.clearModel();
 
-    // Normalize: center at origin and scale to a consistent size.
-    const box = new THREE.Box3().setFromObject(object);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const scale = 2 / maxDim;
-    object.scale.setScalar(scale);
-    object.position.sub(center.multiplyScalar(scale));
+    this.normalizeObject(object);
 
-    // Wrap in a group so rotation/transform is isolated from the model's own transform.
     const group = new THREE.Group();
     group.add(object);
     this.model = group;
@@ -647,18 +644,10 @@ export class Viewer {
     });
   }
 
-  // Center + scale an object so its largest dimension is ~2 units, matching
-  // the normalization applied to imported files.
+  // Center without changing the physical dimensions of the imported assembly.
   normalizeObject(object) {
-    const box = new THREE.Box3().setFromObject(object);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const scale = 2 / maxDim;
-    object.scale.multiplyScalar(scale);
-    // Shift so the bbox center lands on the origin (in parent space).
-    const shifted = center.clone().multiplyScalar(scale);
-    object.position.sub(shifted);
+    const center = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
+    object.position.sub(center);
     object.updateMatrixWorld(true);
   }
 
@@ -776,7 +765,11 @@ export class Viewer {
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const dist = maxDim * 1.8;
+    const aspect = this.container.clientWidth / (this.container.clientHeight || 1) || 1;
+    const dist = maxDim * 1.15 / Math.min(1, aspect);
+    if (this.camera.isOrthographicCamera) {
+      this.camera.zoom = (this.camera.top - this.camera.bottom) / (dist * 1.25);
+    }
     this.camera.position.set(center.x + dist, center.y + dist * 0.6, center.z + dist);
     this.camera.near = maxDim / 100;
     this.camera.far = maxDim * 100;

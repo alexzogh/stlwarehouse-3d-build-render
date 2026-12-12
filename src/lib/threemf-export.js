@@ -187,9 +187,9 @@ const RELS =
   `</Relationships>`;
 
 // Build a complete .3mf package (Uint8Array, ZIP) from a list of objects.
-// options: { mmPerUnit = 10, colors = true }.
+// options: { mmPerUnit = 1, colors = true }.
 export function build3MF(objects, options = {}) {
-  const mmPerUnit = options.mmPerUnit ?? 10;
+  const mmPerUnit = options.mmPerUnit ?? 1;
   const withColors = options.colors !== false;
   const { xml, objectCount, vertexCount, triangleCount, colors } = buildModelXml(objects, mmPerUnit, withColors);
   if (!objectCount) throw new Error('No exportable meshes in the scene');

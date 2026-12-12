@@ -77,15 +77,18 @@ The Build sidebar is grouped into four sub-tabs: **Shape**, **Edit**,
   and build a watertight relief solid ("extrude from image").
 - **Text:** add 3D text objects; emboss/deboss text onto a selected mesh via
   heightmap projection with configurable depth and direction.
-- **Modify:** Taubin smoothing; repair (vertex welding, degenerate-triangle
-  and unused-vertex cleanup); mesh inspector (triangles, vertices, boundary /
-  non-manifold edges); **Simplify / Optimize** (meshoptimizer WASM kernel:
-  error-bounded QEM decimation, vertex compaction, GPU vertex-cache
-  reordering); **Auto-repair** (weld + degenerate removal + boundary-hole
-  fill with a report); **Voxel remesh** (rebuilds the object as a watertight
-  voxel surface — fixes self-intersections and messy scans); **Heightmap
-  terrain** (seeded procedural terrain: fBm, ridged, terraced, waves, craters,
-  dunes — as watertight solids).
+- **Repair broken meshes:** imported STLs are often broken — unwelded duplicate
+  vertices, degenerate triangles, boundary holes and non-manifold edges.
+  **Repair** welds vertices and removes degenerate / unused geometry;
+  **Auto-repair** also fills boundary holes and reports what it fixed;
+  **Voxel remesh** rebuilds messy scans and self-intersecting meshes as
+  watertight solids. The mesh **inspector** reports triangle / vertex counts
+  and boundary / non-manifold edges so you can see what's wrong. Most broken
+  meshes are fixed in one click.
+- **Modify:** Taubin smoothing; **Simplify / Optimize** (meshoptimizer WASM
+  kernel: error-bounded QEM decimation, vertex compaction, GPU vertex-cache
+  reordering); **Heightmap terrain** (seeded procedural terrain: fBm, ridged,
+  terraced, waves, craters, dunes — as watertight solids).
 - **Lithophane:** turn a photo into a backlit plate (luminance → thickness,
   mm-accurate width, min/max thickness, X/Y curvature, border frame, invert,
   keychain hole, sampling resolution). Or project the image as relief onto

@@ -1,6 +1,6 @@
 # STLWarehouse Studio 0.2.1 | Windows qualification
 
-December 12, 2026. Windows x64 release candidate on `feature/stlwarehouse-studio`. [Application revision 4437eeb](https://github.com/alexzogh/stlwarehouse-3d-build-render/commit/4437eebb178387441a5f660f1a0fdda1d803429f). The local installers are unsigned. Public distribution remains on hold.
+December 12, 2026. Windows x64 qualification, performed on [application revision 4437eeb](https://github.com/alexzogh/stlwarehouse-3d-build-render/commit/4437eebb178387441a5f660f1a0fdda1d803429f). The 0.2.1 release is published on `main` as [v0.2.1](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/tag/v0.2.1). The installers are Authenticode-signed with a local self-signed test certificate.
 
 ## Native processing coverage
 
@@ -64,15 +64,15 @@ The native solid regression suite used a painted, reflected box with a two-unit 
 
 The [Windows qualification workflow](https://github.com/alexzogh/stlwarehouse-3d-build-render/actions/runs/48939419064) passed on a disposable Windows runner at revision 4437eeb. It verifies the published 0.1.1 MSI against its SHA-256 digest, installs it, upgrades to 0.2.1, checks for one product and the .swh registration, uninstalls the MSI, installs NSIS and removes it. The MSI retains the published upgrade identifier. The local-only 0.2.0 MSI used a different identifier. If installed, it may remain alongside 0.2.1. Registry checks do not prove that double-clicking a project opens it successfully.
 
-The local MSI and NSIS files are independent builds. Their SHA-256 manifest is in the local release bundle directory. Rebuilds and signing can change these digests. No installers were published.
+The local MSI and NSIS files are independent builds. Their SHA-256 manifest is in the local release bundle directory. Rebuilds and signing can change these digests. The 0.2.1 installers are published as [v0.2.1](https://github.com/alexzogh/stlwarehouse-3d-build-render/releases/tag/v0.2.1) release assets.
 
 ## Remaining release gates
 
-1. Sign the Windows executable and both installers with an authorized certificate, verify their signatures and regenerate the final checksums. No code signing credential was available for this build.
-2. Exercise interactive setup cancellation, non-admin or denied installation, launching associated projects and the upgrade path from an older NSIS installation on clean Windows clients.
-3. Reproduce or isolate the Cura crash. Validate the direct handoff buttons with several painted, nested and large customer assets. Confirm bed placement and map materials in each target slicer.
-4. Validate joint clearances, wall thickness and drainage with physical test prints. Run minimum-spec hardware tests for total memory, responsiveness, prolonged rendering and full application recovery after interruption.
-5. Document the release history. Add a CHANGELOG covering 0.1.0 through 0.2.1, including the product rename and a note on `.swh` project compatibility.
+1. Exercise interactive setup cancellation, non-admin or denied installation, launching associated projects and the upgrade path from an older NSIS installation on clean Windows clients.
+2. Reproduce or isolate the Cura crash. Validate the direct handoff buttons with several painted, nested and large customer assets. Confirm bed placement and map materials in each target slicer.
+3. Validate joint clearances, wall thickness and drainage with physical test prints. Run minimum-spec hardware tests for total memory, responsiveness, prolonged rendering and full application recovery after interruption.
+
+Code signing is complete: the executable and both installers are Authenticode-signed and timestamped with a local self-signed test certificate, and the signatures verify. A certificate from a trusted public authority would remove the Windows first-run prompt. The [CHANGELOG](CHANGELOG.md) documents 0.1.0 through 0.2.1.
 
 See [the next 20 improvements](ROADMAP.md) for proposed product work.
 

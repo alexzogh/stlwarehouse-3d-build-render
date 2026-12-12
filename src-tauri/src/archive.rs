@@ -29,7 +29,7 @@ fn verify(
         }
         let n = u32::from_le_bytes(data[..4].try_into()?) as usize;
         let k = u32::from_le_bytes(data[4..8].try_into()?) as usize;
-        if n == 0 || k % 3 != 0 || 8 + 12 * n + 4 * k != data.len() {
+        if n == 0 || !k.is_multiple_of(3) || 8 + 12 * n + 4 * k != data.len() {
             return Err("Invalid geometry record".into());
         }
         for v in data[8..8 + 12 * n].chunks_exact(4) {
@@ -127,7 +127,7 @@ pub(super) fn save(descriptors: &[(String, usize)], mut input: &[u8]) -> Result<
             continue;
         }
         let key: [u8; 32] = Sha256::digest(bytes).into();
-        if !next.contains_key(&key) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = next.entry(key) {
             let packed = if let Some(last) = previous.remove(&key) {
                 last
             } else {
@@ -137,7 +137,7 @@ pub(super) fn save(descriptors: &[(String, usize)], mut input: &[u8]) -> Result<
                 part.finish()?.into_inner()
             };
             retained += packed.len();
-            next.insert(key, packed);
+            slot.insert(packed);
         }
         let mut cached = zip::ZipArchive::new(Cursor::new(&next[&key]))?;
         zip.raw_copy_file_rename(cached.by_index(0)?, name)?;

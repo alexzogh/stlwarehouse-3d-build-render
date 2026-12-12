@@ -308,7 +308,7 @@ impl Scene<'_> {
             }
             self.out.extend((info.len() as u32).to_le_bytes());
             self.out.extend(info);
-            while self.out.len() % 4 != 0 {
+            while !self.out.len().is_multiple_of(4) {
                 self.out.push(0);
             }
             let row = |i: usize| [matrix[i], matrix[i + 1], matrix[i + 2]];
@@ -378,10 +378,10 @@ pub(super) fn read(bytes: &[u8]) -> Result<Vec<u8>> {
                     _ => {}
                 }
             }
-        } else if name.to_ascii_lowercase().ends_with(".model") {
-            if docs.insert(name.to_owned(), read_doc(xml, name)?).is_some() {
-                return Err("Duplicate model".into());
-            }
+        } else if name.to_ascii_lowercase().ends_with(".model")
+            && docs.insert(name.to_owned(), read_doc(xml, name)?).is_some()
+        {
+            return Err("Duplicate model".into());
         }
     }
     let path = root

@@ -148,7 +148,8 @@ try {
   }
   const desktop = await browser.newPage();
   desktop.on('pageerror', error => errors.push(error.message));
-  await desktop.evaluateOnNewDocument(() => {
+  const extra = process.env.TEST_BATCH ? 30 : 0;
+  await desktop.evaluateOnNewDocument(extra => {
     window.outputs = [];
     const interval = window.setInterval;
     window.setInterval = (fn,ms,...args) => {
@@ -162,7 +163,7 @@ try {
           case 'pick_folder': return 'sample';
           case 'list_presets': return [];
           case 'list_models_in_folder':
-            return ['box.stl','second.stl'].map(name => ({name, path:name, modifiedMs:1, size:684}));
+            return ['box.stl','second.stl',...Array.from({length:extra},(_,i)=>i+'.stl')].map(name => ({name, path:name, modifiedMs:1, size:684}));
           case 'read_model_bytes': {
             if (args.path === 'second.stl' && !window.retry) throw Error('Simulated read failure');
             const { THREE, texture } = window.__psv;
@@ -178,7 +179,7 @@ try {
         }
       },
     };
-  });
+  },extra);
   await desktop.goto(process.env.STUDIO_URL || 'http://localhost:4174');
   await desktop.waitForFunction(() => !!window.__psv);
   await desktop.evaluate(() => {
@@ -202,7 +203,7 @@ try {
       document.getElementById('batch-actions').value = 'screenshot';
       document.getElementById('btn-batch-run').click();
     },mode);
-    await desktop.waitForFunction(() => !document.getElementById('btn-batch-run').disabled);
+    await desktop.waitForFunction(() => !document.getElementById('btn-batch-run').disabled,{timeout:180000});
     const state = await desktop.evaluate(() => ({
       original: window.__psv.viewer.getObjects()[0] === window.original,
       selected: window.__psv.viewer.selected === window.original,
@@ -210,7 +211,7 @@ try {
       outputs: window.outputs,
     }));
     assert.ok(state.original && state.selected);
-    assert.equal(state.outputs.length, mode === 'new' ? 1 : 2, state.status);
+    assert.equal(state.outputs.length, extra + (mode === 'new' ? 1 : 2), state.status);
     assert.match(state.status, mode === 'resume' ? /No matching models/ : /Batch complete/);
   }
   await desktop.click('[data-section="library"]');
@@ -220,7 +221,7 @@ try {
   await desktop.waitForFunction(() => document.getElementById('studio-message').textContent.includes('indexed'));
   // Both tabs share IndexedDB. Expect the earlier saved project plus one indexed STL.
   assert.equal(await desktop.$$eval('.library-card', els => els.length),2);
-  assert.match(await desktop.$eval('#studio-message', el => el.textContent),/1 duplicates/);
+  assert.match(await desktop.$eval('#studio-message', el => el.textContent),new RegExp((extra+1)+' duplicates'));
   console.log('Verified folder indexing, duplicate detection, batch isolation, retry and resume with simulated desktop file I/O');
   const recovery = await browser.newPage();
   recovery.on('pageerror',error=>errors.push(error.message));

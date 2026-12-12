@@ -18,7 +18,7 @@ pub struct ModelEntry {
 
 const MODEL_EXTENSIONS: &[&str] = &["stl", "obj", "glb", "3mf"];
 
-fn is_model_file(path: &PathBuf) -> bool {
+fn is_model_file(path: &std::path::Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| MODEL_EXTENSIONS.contains(&e.to_lowercase().as_str()))
@@ -138,7 +138,7 @@ fn save_output_file(
         .dialog()
         .file()
         .set_file_name(&default_name)
-        .add_filter(&ext.to_uppercase(), &[ext.as_str()])
+        .add_filter(ext.to_uppercase(), &[ext.as_str()])
         .blocking_save_file();
 
     let file_path = match path {

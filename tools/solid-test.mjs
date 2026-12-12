@@ -8,7 +8,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {nativeMeshes,surface,reindex} from '../src/lib/native-mesh.js';
-import {build3MF} from '../src/lib/threemf-export.js';
+import {readNativeAssembly} from '../src/lib/viewer.js';
+import {build3MF,packageOptions} from '../src/lib/threemf-export.js';
 import {runEngine} from '../src/lib/engine.js';
 import {analyzeObject} from '../src/lib/build/printability.js';
 const dir=mkdtempSync(join(tmpdir(),'studio-solids-'));
@@ -85,6 +86,31 @@ try {
   }
   const reduced=await reindex(sphere,'simplify',{ratio:0.5,optimize:true});
   assert.ok(reduced.result.index.count<sphere.index.count*0.6);
+  const units = {millimeter:1, centimeter:10, inch:25.4, foot:304.8, meter:1000, micron:0.001};
+  for (const [unit,scale] of Object.entries(units)) {
+    const box = new T.Mesh(new T.BoxGeometry(100,40,30));
+    const colors = new Float32Array(box.geometry.attributes.position.count * 3).fill(0.75);
+    box.geometry.setAttribute('color',new T.BufferAttribute(colors,3));
+    // Convert exact millimeter coordinates after XML generation to avoid premature rounding.
+    const files = unzipSync(build3MF([box]).bytes);
+    const path = '3D/3dmodel.model';
+    files[path] = strToU8(strFromU8(files[path])
+      .replace(/([xyz])="([\d.-]+)"/g,(_,axis,v)=>axis+'="'+(Number(v)/scale)+'"')
+      .replace('unit="millimeter"','unit="'+unit+'"')
+      .replace('<item ','<item transform="-1 0 0 0 1 0 0 0 1 2 0 0" '));
+    let input = zipSync(files);
+    for (let i=0; i<5; i++) {
+      const obj = readNativeAssembly((await runEngine('read-3mf',{files:{input}})).bytes);
+      const bounds = new T.Box3().setFromObject(obj);
+      const dims = bounds.getSize(new T.Vector3()).toArray();
+      const center = bounds.getCenter(new T.Vector3()).x;
+      assert.ok(Math.abs(center-2*scale)<0.0002,unit+' '+center);
+      assert.ok(dims.every((v,k)=>Math.abs(v-[100,40,30][k])<0.0002),unit+' '+dims);
+      assert.ok(obj.children[0].geometry.attributes.color);
+      input = (await runEngine('3mf',packageOptions([obj]))).bytes;
+    }
+    console.log(unit, 'passed five native round trips');
+  }
   const files=unzipSync(build3MF([a]).bytes);
   files['3D/Objects/part.model']=files['3D/3dmodel.model'];
   files['3D/3dmodel.model']=strToU8('<model unit="inch" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"><resources><object id="2"><components><component p:path="/3D/Objects/part.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 2 0 0"/></components></object></resources><build><item objectid="2"/></build></model>');

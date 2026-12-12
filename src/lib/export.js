@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { saveOutputFile, uint8ArrayToBase64 } from './tauri.js';
+import { saveOutputFile } from './tauri.js';
 import * as ffmpeg from './ffmpeg.js';
 
 // Base name of the currently loaded model (without extension).
@@ -8,19 +8,14 @@ export function modelBaseName(filename) {
   return String(filename).replace(/\.[a-z0-9]+$/i, '');
 }
 
-async function blobToBase64(blob) {
-  const buf = await blob.arrayBuffer();
-  return uint8ArrayToBase64(new Uint8Array(buf));
-}
-
 // Capture a single PNG screenshot and save it via the native save dialog.
 // scale > 1 supersamples the capture for higher resolution output.
 export async function takeScreenshot(viewer, filename, scale = 1) {
   const blob = await viewer.captureFrame(scale);
   if (!blob) throw new Error('Screenshot capture failed');
-  const b64 = await blobToBase64(blob);
+  const bytes = new Uint8Array(await blob.arrayBuffer());
   const name = `${modelBaseName(filename)}-render.png`;
-  return saveOutputFile(name, b64);
+  return saveOutputFile(name, bytes);
 }
 
 export const VideoDefaults = {
@@ -31,7 +26,18 @@ export const VideoDefaults = {
 
 // Render a 360-degree turntable and return the encoded MP4 as a Uint8Array.
 // options: { duration, fps, width, height, onProgress(ratio 0..1) }
+let encoding = false;
 export async function render360Video(viewer, options = {}) {
+  if (encoding) throw Error('A video export is already running');
+  encoding = true;
+  try { return await encodeVideo(viewer, options); }
+  finally {
+    ffmpeg.setProgressCallback(null);
+    encoding = false;
+  }
+}
+
+async function encodeVideo(viewer, options) {
   const duration = Math.min(options.duration ?? VideoDefaults.duration, VideoDefaults.maxDuration);
   const fps = options.fps ?? VideoDefaults.fps;
   const totalFrames = Math.max(1, Math.round(duration * fps));
@@ -46,13 +52,14 @@ export async function render360Video(viewer, options = {}) {
   ffmpeg.setProgressCallback((ratio) => onProgress(ratio));
   await ffmpeg.loadFFmpeg();
 
-  const startAngle = viewer.model ? viewer.model.rotation.y : 0;
+  const model = viewer.model;
+  const startAngle = model?.rotation.y ?? 0;
   const frameName = (i) => `frame_${String(i).padStart(5, '0')}.png`;
 
   try {
     // 1. Capture frames (first half of progress).
     for (let i = 0; i < totalFrames; i++) {
-      if (viewer.model) viewer.model.rotation.y = startAngle + (i / totalFrames) * Math.PI * 2;
+      if (model) model.rotation.y = startAngle + (i / totalFrames) * Math.PI * 2;
       const blob = await viewer.captureFrameSized(width, height);
       if (!blob) throw new Error(`Frame ${i} capture failed`);
       const data = new Uint8Array(await blob.arrayBuffer());
@@ -60,7 +67,7 @@ export async function render360Video(viewer, options = {}) {
       onProgress(((i + 1) / totalFrames) * 0.5);
     }
     // Restore orientation.
-    if (viewer.model) viewer.model.rotation.y = startAngle;
+    if (model) model.rotation.y = startAngle;
 
     // 2. Encode with ffmpeg (second half of progress comes from ffmpeg itself).
     const ret = await ffmpeg.run([
@@ -76,6 +83,7 @@ export async function render360Video(viewer, options = {}) {
     // 3. Read result.
     return ffmpeg.readFile('out.mp4');
   } finally {
+    if (model) model.rotation.y = startAngle;
     // Clean up virtual FS.
     for (let i = 0; i < totalFrames; i++) ffmpeg.unlink(frameName(i));
     ffmpeg.unlink('out.mp4');
@@ -86,7 +94,7 @@ export async function render360Video(viewer, options = {}) {
 // Render a 360 video and save it via the native save dialog.
 export async function create360Video(viewer, filename, options = {}) {
   const mp4 = await render360Video(viewer, options);
-  const b64 = uint8ArrayToBase64(mp4);
+
   const name = `${modelBaseName(filename)}-360.mp4`;
-  return saveOutputFile(name, b64);
+  return saveOutputFile(name, mp4);
 }

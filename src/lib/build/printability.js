@@ -1,3 +1,4 @@
+import { desktopEngine, runEngine } from '../engine.js';
 // Printability report: analyses the selected object (or every object) and
 // produces a printable-or-not verdict with the numbers behind it — bed fit,
 // overhang/support load, mesh health, stability, and rough material/time
@@ -68,7 +69,6 @@ export function surfaceArea(geometry) {
 // Analyse one object. options: { mmPerUnit, bedHalfW, bedHalfD, overhangDeg }.
 // Returns a report object (all lengths in mm, volumes in cm³ unless noted).
 export function analyzeObject(object, options = {}) {
-  const mm = Math.max(options.mmPerUnit ?? 1, 1e-6);
   const overhangDeg = Math.min(89, Math.max(1, options.overhangDeg ?? 45));
   const sinT = Math.sin((overhangDeg * Math.PI) / 180);
 
@@ -76,31 +76,6 @@ export function analyzeObject(object, options = {}) {
   if (!worldGeo) throw new Error(`"${object.name || 'object'}" has no meshes`);
   worldGeo.computeBoundingBox();
   const box = worldGeo.boundingBox;
-  const size = box.getSize(new THREE.Vector3());
-
-  const tris = triangleCount(worldGeo);
-  const verts = vertexCount(worldGeo);
-
-  // Dimensions in mm.
-  const dims = { w: size.x * mm, d: size.z * mm, h: size.y * mm };
-
-  // Volume / surface / mass.
-  const { volume: volU3, centroid } = volumeAndCentroid(worldGeo);
-  const volCm3 = Math.abs(volU3) * Math.pow(mm, 3) / 1000;
-  const areaCm2 = surfaceArea(worldGeo) * Math.pow(mm, 2) / 100;
-  const massG = volCm3 * PLA_DENSITY;
-  const filamentM = volCm3 / FILAMENT_AREA_MM2; // cm³ to mm³ and mm to m cancel
-  const hours = volCm3 / EFFECTIVE_CM3_PER_HOUR;
-
-  // Bed fit (world-space footprint vs bed half-extents in scene units).
-  const fp = footprintOf(object);
-  let fit = null;
-  if (fp && options.bedHalfW != null) {
-    fit = bedFit(fp, options.bedHalfW, options.bedHalfD);
-    fit.marginXmm = fit.marginX * mm;
-    fit.marginZmm = fit.marginZ * mm;
-  }
-
   // Overhang / support load: best-orientation support area as % of surface.
   const stats = faceStats(worldGeo);
   let supportPct = 0;
@@ -133,8 +108,61 @@ export function analyzeObject(object, options = {}) {
   // Mesh health.
   // STL triangle soup and material seams duplicate vertices even on closed solids.
   // Weld the disposable analysis copy before counting shared edges.
+  const originalVerts = vertexCount(worldGeo);
   weldVertices(worldGeo, 1e-6);
   const edges = edgeStats(worldGeo);
+
+  const { volume, centroid } = volumeAndCentroid(worldGeo);
+  const metrics = {
+    box, tris:triangleCount(worldGeo), verts:originalVerts,
+    edges, volU3:volume, centroid, area:surfaceArea(worldGeo), supportPct, supportAreaU2,
+  };
+  worldGeo.dispose();
+  return report(object, options, metrics);
+}
+
+export async function inspectObject(object, options = {}) {
+  if (!desktopEngine()) return analyzeObject(object, options);
+  const angle = Math.min(89, Math.max(1, options.overhangDeg ?? 45));
+  const { bytes } = await runEngine('inspect', {objects:[object], angle});
+  return nativeReport(object,options,JSON.parse(new TextDecoder().decode(bytes)));
+}
+
+export function nativeReport(object, options, result) {
+  return report(object, options, {
+    ...result,
+    box: new THREE.Box3(new THREE.Vector3(...result.min),new THREE.Vector3(...result.max)),
+    centroid: result.centerY == null ? null : { y:result.centerY },
+    volU3:result.volume,
+    supportAreaU2:result.support,
+    supportPct:result.area ? result.support / result.area * 100 : 0,
+  });
+}
+
+function report(object, options, metrics) {
+  const mm = Math.max(options.mmPerUnit ?? 1, 1e-6);
+  const overhangDeg = Math.min(89, Math.max(1, options.overhangDeg ?? 45));
+  const { box, tris, verts, edges, volU3, centroid, area, supportPct, supportAreaU2 } = metrics;
+  const size = box.getSize(new THREE.Vector3());
+
+  // Dimensions in mm.
+  const dims = { w: size.x * mm, d: size.z * mm, h: size.y * mm };
+
+  // Volume / surface / mass.
+  const volCm3 = Math.abs(volU3) * Math.pow(mm, 3) / 1000;
+  const areaCm2 = area * Math.pow(mm, 2) / 100;
+  const massG = volCm3 * PLA_DENSITY;
+  const filamentM = volCm3 / FILAMENT_AREA_MM2; // cm³ to mm³ and mm to m cancel
+  const hours = volCm3 / EFFECTIVE_CM3_PER_HOUR;
+
+  // Bed fit (world-space footprint vs bed half-extents in scene units).
+  const fp = footprintOf(object);
+  let fit = null;
+  if (fp && options.bedHalfW != null) {
+    fit = bedFit(fp, options.bedHalfW, options.bedHalfD);
+    fit.marginXmm = fit.marginX * mm;
+    fit.marginZmm = fit.marginZ * mm;
+  }
 
   // Stability: centre-of-mass height vs the smaller footprint half-dimension.
   // A part tips when its COM projection falls outside the support polygon;
@@ -147,7 +175,6 @@ export function analyzeObject(object, options = {}) {
     stability = { comYmm, halfMin, ratio, tips: ratio > 1.5 };
   }
 
-  worldGeo.dispose?.();
 
   // Verdict + warnings.
   const warnings = [];

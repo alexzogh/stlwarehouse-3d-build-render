@@ -60,7 +60,7 @@ export async function loadFFmpeg() {
     ffmpegInstance = await loadCore();
     return ffmpegInstance;
   })();
-  return loadingPromise;
+  try { return await loadingPromise; } finally { loadingPromise = null; }
 }
 
 export function isLoaded() {
@@ -91,6 +91,7 @@ export function run(args) {
   return new Promise((resolve, reject) => {
     setTimeout(() => {
       try {
+        ffmpegInstance.reset?.();
         ffmpegInstance.exec(...args);
         resolve(ffmpegInstance.ret);
       } catch (error) {

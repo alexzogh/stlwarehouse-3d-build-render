@@ -1,7 +1,21 @@
-mod presets;
 mod batch;
+mod engine;
+mod presets;
 mod project;
 mod storage;
+
+#[tauri::command]
+async fn run_engine(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected binary input".into());
+    };
+    let data = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || engine::process(&data))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
+}
 
 use std::sync::Mutex;
 
@@ -110,11 +124,17 @@ fn open_url(url: String) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg(&url).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     }
     #[cfg(target_os = "linux")]
     {
-        std::process::Command::new("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -135,6 +155,7 @@ pub fn run() {
             cli: Mutex::new(cli),
         })
         .invoke_handler(tauri::generate_handler![
+            run_engine,
             get_cli_args,
             log_from_frontend,
             save_diag,
@@ -147,9 +168,7 @@ pub fn run() {
             batch::list_models_in_folder,
             batch::read_model_file,
             batch::read_model_bytes,
-            batch::save_output_file,
-            batch::save_batch_output,
-            batch::open_in_slicer,
+            batch::write_output,
             batch::pick_folder,
             batch::pick_model_file,
             batch::pick_image_file,

@@ -38,14 +38,14 @@ import {
   BED_PRESETS, bedSizeInUnits, footprintOf, bedFit, dropToBed,
   bedUtilization, buildBedGroup, disposeBedGroup,
 } from './lib/build/printbed.js';
-import { analyzeObject, renderReport, renderSummary } from './lib/build/printability.js';
+import { analyzeObject, inspectObject, renderReport, renderSummary } from './lib/build/printability.js';
 import {
   METRIC_COARSE, FIT_CLASSES, threadFitInfo, boltThreadGeometry, nutThreadGeometry,
 } from './lib/build/threads.js';
 import {
   simplifyGeometry, compactGeometry, reorderGeometry, optimizeGeometry,
 } from './lib/build/meshkernel.js';
-import { build3MF } from './lib/threemf-export.js';
+import { export3MF, build3MF } from './lib/threemf-export.js';
 import { installDocumentController } from './lib/document-controller.js';
 import { serializeProject, loadProjectIntoViewer } from './lib/project.js';
 // Feature batch 2: pure-logic modules (wired further down). Aliases resolve
@@ -77,7 +77,7 @@ import { canvasToHeightmap, imageDataToHeightmap } from './lib/texture/heightmap
 import { applyDisplacement } from './lib/texture/displacement.js';
 import { subdivideGeometry } from './lib/texture/subdivision.js';
 import { decimateGeometry } from './lib/texture/decimation.js';
-import { objectToBinarySTL } from './lib/texture/exporter.js';
+import { exportSTL, objectToBinarySTL } from './lib/texture/exporter.js';
 import {
   showProgress, setProgress, hideProgress, initProgressOverlay,
 } from './lib/progress.js';
@@ -85,7 +85,7 @@ import './lib/help.js';
 import {
   getCliArgs, logFromFrontend, saveDiag, openUrl,
   listPresets, loadPreset, savePreset, deletePreset,
-  listModelsInFolder, readModelFile, readModelBytes, uint8ArrayToBase64,
+  listModelsInFolder, readModelFile, readModelBytes,
   pickFolder, pickModelFile, pickImageFile, saveOutputFile,
 } from './lib/tauri.js';
 
@@ -1076,7 +1076,7 @@ function downloadBytes(bytes, name) {
 }
 
 async function saveBytes(bytes, defaultName) {
-  if (inTauri) return saveOutputFile(defaultName, uint8ArrayToBase64(bytes));
+  if (inTauri) return saveOutputFile(defaultName, bytes);
   downloadBytes(bytes, defaultName);
   return defaultName;
 }
@@ -1271,7 +1271,7 @@ $('btn-printability-run').addEventListener('click', async () => {
       const obj = viewer.selected;
       if (!obj) return setStatus(statusEl, 'Select an object first', true);
       setStatus(statusEl, 'Analysing…');
-      const r = analyzeObject(obj, opts);
+      const r = await inspectObject(obj, opts);
       lastPrintabilityMarkdown = renderReport(r, opts);
     } else {
       const items = sceneManager.list();
@@ -1283,7 +1283,7 @@ $('btn-printability-run').addEventListener('click', async () => {
         for (let i = 0; i < items.length; i++) {
           setProgress(i / items.length, `Object ${i + 1} of ${items.length}: ${items[i].name}`);
           await nextFrame();
-          reports.push(analyzeObject(items[i].object, opts));
+          reports.push(await inspectObject(items[i].object, opts));
         }
       } finally {
         hideProgress();
@@ -1450,7 +1450,7 @@ $('btn-export-3mf').addEventListener('click', async () => {
     const objs = viewer.getObjects().filter(obj => obj.visible);
     if (!objs.length) return setStatus($('export-status'), 'Scene is empty', true);
     setStatus($('export-status'), 'Building 3MF…');
-    const res = build3MF(objs, { mmPerUnit: bedMmPerUnit(), colors: true });
+    const res = await export3MF(objs, { mmPerUnit: bedMmPerUnit(), colors: true });
     const saved = await saveBytes(res.bytes, 'scene.3mf');
     setStatus($('export-status'), saved
       ? `Exported ${res.objectCount} object(s), ${res.triangleCount.toLocaleString()} triangles → ${saved}`
@@ -1464,7 +1464,7 @@ $('btn-export-selected-stl').addEventListener('click', async () => {
   const obj = viewer.selected;
   if (!obj) return setStatus($('export-status'), 'Select an object first', true);
   try {
-    const bytes = objectToBinarySTL(obj, bedMmPerUnit());
+    const bytes = await exportSTL(obj, bedMmPerUnit());
     const name = `${obj.userData.sceneName || obj.name || 'model'}.stl`;
     const saved = await saveBytes(bytes, name);
     setStatus($('export-status'), saved ? `Saved: ${saved}` : 'Cancelled');
@@ -2992,9 +2992,9 @@ $('btn-texture-export').addEventListener('click', async () => {
   if (!obj) return setStatus($('texture-apply-status'), 'Select an object first', true);
   try {
     setStatus($('texture-apply-status'), 'Exporting STL…');
-    const bytes = objectToBinarySTL(obj, bedMmPerUnit());
+    const bytes = await exportSTL(obj, bedMmPerUnit());
     const name = `${obj.userData.sceneName || obj.name || 'model'}.stl`;
-    const saved = await saveOutputFile(name, uint8ArrayToBase64(bytes));
+    const saved = await saveOutputFile(name, bytes);
     setStatus($('texture-apply-status'), saved ? `Saved: ${saved}` : 'Cancelled');
   } catch (e) {
     setStatus($('texture-apply-status'), `Export failed: ${e.message}`, true);

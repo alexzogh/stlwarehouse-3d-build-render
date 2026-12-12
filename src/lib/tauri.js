@@ -51,12 +51,18 @@ export function readModelFile(path) {
   return invoke('read_model_file', { path });
 }
 
-export function saveOutputFile(defaultName, dataBase64) {
-  return invoke('save_output_file', { defaultName, dataBase64 });
+// Only the small UTF-8 destination descriptor is encoded into the header.
+export function writeOutput(destination, bytes) {
+  const metadata = uint8ArrayToBase64(new TextEncoder().encode(JSON.stringify(destination)));
+  return invoke('write_output', bytes, { headers: { 'x-studio-output': metadata } });
 }
 
-export function saveBatchOutput(folder, fileName, dataBase64) {
-  return invoke('save_batch_output', { folder, fileName, dataBase64 });
+export function saveOutputFile(name, bytes) {
+  return writeOutput({kind:'Dialog',name}, bytes);
+}
+
+export function saveBatchOutput(folder, name, bytes) {
+  return writeOutput({kind:'Batch',folder,name}, bytes);
 }
 
 export function pickFolder() {

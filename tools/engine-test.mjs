@@ -1,0 +1,87 @@
+// Build with cargo build --release --manifest-path src-tauri/Cargo.toml --example engine-check
+import * as T from 'three';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { unzipSync, strFromU8 } from 'fflate';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+import { enginePacket } from '../src/lib/engine.js';
+import { packageOptions, build3MF } from '../src/lib/threemf-export.js';
+import { collectProject, projectFiles, parseProjectZip, objectsFromProject } from '../src/lib/project.js';
+import { analyzeObject, nativeReport } from '../src/lib/build/printability.js';
+
+const dir = mkdtempSync(join(tmpdir(),'studio-engine-'));
+const cli = 'src-tauri/target/release/examples/engine-check' + (process.platform === 'win32' ? '.exe' : '');
+function run(op, options) {
+  const start = performance.now();
+  const {packet,triangleCount} = enginePacket(op,options);
+  const path = join(dir,'scene.'+op);
+  writeFileSync(join(dir,'input'),packet);
+  const ms = Number(execFileSync(cli,[join(dir,'input'),path]));
+  const bytes = readFileSync(path);
+  console.log(op,triangleCount,'triangles, Rust',ms,'ms, with packing, process and disk',Math.round(performance.now()-start),'ms');
+  return bytes;
+}
+function inspect(root) {
+  const options = {mmPerUnit:2,overhangDeg:50};
+  const result = nativeReport(root,options,JSON.parse(run('inspect',{objects:[root],angle:50})));
+  const start = performance.now();
+  const js = analyzeObject(root,options);
+  console.log('JS inspect',Math.round(performance.now()-start),'ms');
+  for (const key of ['volCm3','areaCm2','supportPct']) assert.ok(Math.abs(result[key]-js[key])<0.001,key);
+  assert.deepEqual(result.dims,js.dims);
+  assert.deepEqual(result.edges,js.edges);
+}
+try {
+  const root = new T.Group();
+  const child = new T.Mesh(new T.BoxGeometry(100,40,30).toNonIndexed());
+  child.position.x=37;
+  child.scale.x=-1;
+  root.add(child);
+  const paint = new Float32Array(108);
+  for (let i=0;i<36;i++) paint[i*3+(i%6<3?0:1)] = 1;
+  child.geometry.setAttribute('color',new T.BufferAttribute(paint,3));
+  const objects = [root];
+  inspect(root);
+  const stl = run('stl',{objects,scale:2});
+  const geo = new STLLoader().parse(stl.buffer.slice(stl.byteOffset,stl.byteOffset+stl.length));
+  geo.computeBoundingBox();
+  assert.deepEqual(geo.boundingBox.getSize(new T.Vector3()).toArray(),[200,80,60]);
+  const files = projectFiles(collectProject({getObjects:()=>objects},{mmPerUnit:10}));
+  const project = parseProjectZip(run('zip',{files}));
+  const restored = objectsFromProject(project)[0].children[0];
+  assert.equal(restored.position.x,37);
+  assert.deepEqual(restored.geometry.attributes.color.array,paint);
+  assert.equal(project.meta.mmPerUnit,10);
+  for (const archive of [run('3mf',packageOptions(objects)),build3MF(objects).bytes]) {
+    const xml = strFromU8(unzipSync(archive)['3D/3dmodel.model']);
+    assert.match(xml,/unit="millimeter"/);
+    assert.match(xml,/#FF0000/i);
+    assert.match(xml,/#00FF00/i);
+    assert.equal(xml.match(/<triangle .*?p1=/g)?.length,12);
+    const box = new T.Box3();
+    for (const [,x,y,z] of xml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g))
+      box.expandByPoint(new T.Vector3(+x,+y,+z));
+    assert.deepEqual(box.min.toArray(),[-13,-20,-15]);
+    assert.deepEqual(box.max.toArray(),[87,20,15]);
+  }
+  const prusa = process.env.PRUSA_CLI || 'C:/Program Files/Prusa3D/PrusaSlicer/prusa-slicer-console.exe';
+  if (existsSync(prusa)) {
+    const info = execFileSync(prusa,['--datadir',join(dir,'profile'),'--info',join(dir,'scene.3mf')],{encoding:'utf8'});
+    console.log(info);
+    assert.match(info,/manifold\s*=\s*yes/);
+    assert.match(info,/number_of_parts\s*=\s*1\b/);
+    for (const [axis,n] of Object.entries({x:100,y:40,z:30}))
+      assert.equal(Number(info.match(new RegExp('size_'+axis+'\\s*=\\s*([\\d.]+)'))?.[1]),n);
+  }
+  if (process.env.BENCH) {
+    const sphere = new T.Mesh(new T.SphereGeometry(50,1024,512));
+    inspect(sphere);
+    run('3mf',packageOptions([sphere]));
+    const start = performance.now();
+    build3MF([sphere]);
+    console.log('JS 3mf',Math.round(performance.now()-start),'ms');
+  }
+} finally { rmSync(dir,{recursive:true,force:true}); }

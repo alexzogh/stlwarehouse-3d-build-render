@@ -2,7 +2,6 @@ import {
   listModelsInFolder,
   readModelBytes,
   saveBatchOutput,
-  uint8ArrayToBase64,
 } from './tauri.js';
 import { render360Video } from './export.js';
 
@@ -97,7 +96,7 @@ export async function runBatch(options) {
           if (!blob) throw new Error('Screenshot capture failed');
           const buf = new Uint8Array(await blob.arrayBuffer());
           const name = `${model.name}-render.png`;
-          const path = await saveBatchOutput(outputFolder, name, uint8ArrayToBase64(buf));
+          const path = await saveBatchOutput(outputFolder, name, buf);
           outputs.push({ action, path });
           onModelProgress?.(model, i, models.length, action, 1);
         } else if (action === BatchActions.VIDEO360) {
@@ -109,7 +108,7 @@ export async function runBatch(options) {
             },
           });
           const name = `${model.name}-360.mp4`;
-          const path = await saveBatchOutput(outputFolder, name, uint8ArrayToBase64(mp4));
+          const path = await saveBatchOutput(outputFolder, name, mp4);
           outputs.push({ action, path });
         }
       }

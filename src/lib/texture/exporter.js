@@ -1,3 +1,4 @@
+import { desktopEngine, runEngine } from '../engine.js';
 import { Matrix4 } from 'three';
 
 // Binary STL export.
@@ -103,4 +104,8 @@ export function objectToBinarySTL(object, mmPerUnit = 1) {
     offset += sub.length - 84;
   }
   return bytes;
+}
+export async function exportSTL(object, mmPerUnit = 1) {
+  if (!desktopEngine()) return objectToBinarySTL(object, mmPerUnit);
+  return (await runEngine('stl', { objects:[object], scale:mmPerUnit })).bytes;
 }

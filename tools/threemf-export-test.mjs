@@ -26,9 +26,8 @@ console.log('export:', {
 
 if (result.objectCount !== 2) throw new Error('expected 2 objects');
 if (result.triangleCount !== 24) throw new Error(`expected 24 triangles, got ${result.triangleCount}`);
-// Each box: 8 verts after merge (BoxGeometry is indexed: 24 verts, 36 indices...
-// actually BoxGeometry has 24 unique verts). 2 boxes => 48 verts.
-if (result.vertexCount !== 48) throw new Error(`expected 48 verts, got ${result.vertexCount}`);
+// Each box shares eight corner vertices across its twelve triangles.
+if (result.vertexCount !== 16) throw new Error(`expected 16 verts, got ${result.vertexCount}`);
 
 // --- unzip and inspect ---
 const files = unzipSync(result.bytes);

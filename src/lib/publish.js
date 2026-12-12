@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { zip, strToU8 } from 'fflate';
-import { invoke } from '@tauri-apps/api/core';
-import { build3MF } from './threemf-export.js';
-import { objectToBinarySTL } from './texture/exporter.js';
-import { uint8ArrayToBase64 } from './tauri.js';
+
+import { export3MF } from './threemf-export.js';
+import { desktopEngine, nativeZip } from './engine.js';
+import { exportSTL } from './texture/exporter.js';
+import { writeOutput } from './tauri.js';
 import { computeExplodeOffsets } from './build/explode.js';
 import { render360Video } from './export.js';
 import { LightingManager } from './lighting.js';
@@ -139,19 +140,20 @@ async function photo(stage, view) {
 }
 
 function compress(files) {
+  if (desktopEngine()) return nativeZip(files);
   return new Promise((resolve,reject) => zip(files, { level: 4 }, (error,bytes) => error ? reject(error) : resolve(bytes)));
 }
 
 async function packageScene(stage, objects, mm, video, signal) {
-  const files = { 'print/assembly.3mf': build3MF(objects,{mmPerUnit:mm}).bytes };
+  const files = { 'print/assembly.3mf': (await export3MF(objects,{mmPerUnit:mm})).bytes };
   const parts = stage.getObjects();
-  const metadata = parts.map((part,i) => {
+  const metadata = [];
+  for (const [i, part] of parts.entries()) {
+    if (signal.aborted) throw Error('Publishing cancelled');
     const size = new THREE.Box3().setFromObject(part).getSize(new THREE.Vector3()).multiplyScalar(mm);
-    part.scale.setScalar(mm);
-    files['print/part-' + (i+1) + '.stl'] = new Uint8Array(objectToBinarySTL(part));
-    part.scale.setScalar(1);
-    return { part:i+1, name:part.name, dimensionsMm:size.toArray().map(v => +v.toFixed(3)) };
-  });
+    files['print/part-' + (i+1) + '.stl'] = await exportSTL(part,mm);
+    metadata.push({ part:i+1, name:part.name, dimensionsMm:size.toArray().map(v => +v.toFixed(3)) });
+  }
   const material = $('profile-material').value;
   files['metadata.json'] = strToU8(JSON.stringify({material,parts:metadata},null,2));
   files['LICENSE.txt'] = strToU8($('license-text').value);
@@ -222,8 +224,8 @@ export function installPublishing({ viewer, saveBytes, bedMmPerUnit, refreshAll,
   $('slicer').value = localStorage.getItem('studio.slicer') || 'OrcaSlicer';
   $('slicer').onchange = () => localStorage.setItem('studio.slicer',$('slicer').value);
   action(handoff,inTauri ? 'Open visible parts in slicer' : 'Download for slicer',async () => {
-    const bytes = build3MF(visible(),{mmPerUnit:bedMmPerUnit()}).bytes;
+    const bytes = (await export3MF(visible(),{mmPerUnit:bedMmPerUnit()})).bytes;
     if (!inTauri) return saveBytes(bytes,'handoff.3mf');
-    return invoke('open_in_slicer',{slicer:$('slicer').value,dataBase64:uint8ArrayToBase64(bytes)});
+    return writeOutput({kind:'Slicer',slicer:$('slicer').value},bytes);
   });
 }

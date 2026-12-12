@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Viewer } from './viewer.js';
 import { listModelsInFolder, readModelBytes, pickFolder } from './tauri.js';
-import { analyzeObject } from './build/printability.js';
+import { inspectObject } from './build/printability.js';
 import { triangleCount } from './build/meshops.js';
 
 function database() {
@@ -133,7 +133,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               const old = existing.get(model.path);
               if (hashes.has(hash) && !old) { duplicates++; continue; }
               await stage.loadModel(bytes.buffer,model.name);
-              const report = analyzeObject(stage.model);
+              const report = await inspectObject(stage.model);
               const image = await createImageBitmap(await stage.captureFrameSized(320,240));
               const canvas = document.createElement('canvas');
               canvas.width = 320;

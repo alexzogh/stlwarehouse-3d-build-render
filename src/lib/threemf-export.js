@@ -18,6 +18,7 @@
 // This is the write-side counterpart of the threemf.js loader.
 import * as THREE from 'three';
 import { zipSync, strToU8 } from 'fflate';
+import { desktopEngine, runEngine } from './engine.js';
 import { eachMesh } from './build/meshops.js';
 
 const NS = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
@@ -59,6 +60,9 @@ function meshArrays(mesh, scale) {
     indices = new Array(pos.count);
     for (let i = 0; i < pos.count; i++) indices[i] = i;
   }
+  if (m.determinant() < 0) {
+    for (let i=0; i<indices.length; i+=3) [indices[i+1],indices[i+2]]=[indices[i+2],indices[i+1]];
+  }
   return { positions, indices, paint: g.getAttribute('color') };
 }
 
@@ -66,11 +70,19 @@ function meshArrays(mesh, scale) {
 function mergeArrays(parts) {
   const positions = [];
   const indices = [];
-  let offset = 0;
   for (const p of parts) {
-    for (let i = 0; i < p.positions.length; i++) positions.push(p.positions[i]);
-    for (let i = 0; i < p.indices.length; i++) indices.push(p.indices[i] + offset);
-    offset += p.positions.length / 3;
+    const unique = new Map();
+    const ids = [];
+    for (let i=0;i<p.positions.length/3;i++) {
+      const x=p.positions[3*i], y=p.positions[3*i+1], z=p.positions[3*i+2];
+      const key = [fmt(x),fmt(y),fmt(z)].join(',');
+      if (!unique.has(key)) {
+        unique.set(key,positions.length/3);
+        positions.push(x,y,z);
+      }
+      ids.push(unique.get(key));
+    }
+    for (const i of p.indices) indices.push(ids[i]);
   }
   return { positions, indices };
 }
@@ -138,7 +150,6 @@ function buildModelXml(objects, mmPerUnit, withColors) {
     const color = withColors ? objectColor(obj) : null;
     let pidAttr = '';
     if (color != null) {
-      // ARGB display colour (3MF uses alpha-first hex).
       pidAttr = ` pid="1" pindex="${materialIndex(color)}"`;
       colors.push({ objectId, color: '#' + color.toString(16).padStart(6, '0') });
 
@@ -229,4 +240,17 @@ export function build3MF(objects, options = {}) {
     triangleCount,
     colors,
   };
+}
+export function packageOptions(objects, options = {}) {
+  return {
+    files: { '[Content_Types].xml': strToU8(CONTENT_TYPES), '_rels/.rels': strToU8(RELS) },
+    objects,
+    objectColor: options.colors === false ? undefined : objectColor,
+    scale: options.mmPerUnit ?? 1,
+  };
+}
+
+export async function export3MF(objects, options = {}) {
+  if (!desktopEngine()) return build3MF(objects, options);
+  return runEngine('3mf',packageOptions(objects,options));
 }

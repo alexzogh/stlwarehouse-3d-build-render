@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { analyzeObject } from './build/printability.js';
+import { inspectObject } from './build/printability.js';
 import { planBedFitCuts } from './build/intelligent-cut.js';
 import { modifiers } from './modifiers.js';
 import { buildVariant } from './modifier-jobs.js';
 import { evaluateStack, segment, vectorArtwork, cutAlternatives, materialize } from './operations.js';
 import { inspect, paintMask, filamentParts } from './inspection.js';
-import { build3MF } from './threemf-export.js';
+import { export3MF } from './threemf-export.js';
 
 const $ = id => document.getElementById(id);
 function number(id) {
@@ -122,11 +122,11 @@ export function installWorkflows(context, run, reveal) {
   });
 
   const prep = section(['print'], 'Print assistant', true);
-  action(prep, 'Prepare for printing', () => {
+  action(prep, 'Prepare for printing', async () => {
     const source = selected();
     viewer.setSelected(source);
     const profile = icutBedSize();
-    const r = analyzeObject(source, { ...profile, overhangDeg: number('profile-angle') });
+    const r = await inspectObject(source, { ...profile, overhangDeg: number('profile-angle') });
     const plan = planBedFitCuts(source, profile);
     const pieces = Object.values(plan.ratio).map(x => Math.max(1,Math.ceil(x)));
     return [source.name || 'Selected model', 'Bed ' + [profile.bedW,profile.bedH,profile.bedD].join(' × ') + ' mm (XYZ)',
@@ -215,9 +215,9 @@ export function installWorkflows(context, run, reveal) {
       const obj = selected();
       const result = await buildVariant(obj,[{type,value,enabled:true}],bedMmPerUnit());
       variant(obj,[result],label);
-      const report = analyzeObject(result,{mmPerUnit:bedMmPerUnit()});
+      const report = await inspectObject(result,{mmPerUnit:bedMmPerUnit()});
       const edges = report.edges;
-      const volumeChange = report.volCm3 - analyzeObject(obj,{mmPerUnit:bedMmPerUnit()}).volCm3;
+      const volumeChange = report.volCm3 - (await inspectObject(obj,{mmPerUnit:bedMmPerUnit()})).volCm3;
       return 'Volume change ' + volumeChange.toFixed(2) + ' cm³ · ' + edges.boundary + ' open edges · ' + edges.nonManifold + ' non-manifold';
     });
   }
@@ -253,7 +253,7 @@ export function installWorkflows(context, run, reveal) {
     const palette = $('slots').value.trim().split(/\s+/);
     if (palette.length > 16 || palette.some(s => !/^#[0-9a-f]{6}$/i.test(s))) throw Error('Enter up to 16 space-separated hex colors');
     const parts = filamentParts(selected(), palette.map(c => new THREE.Color(c)));
-    const data = build3MF(parts,{ mmPerUnit: bedMmPerUnit() });
+    const data = await export3MF(parts,{ mmPerUnit: bedMmPerUnit() });
     if (await saveBytes(data.bytes,'palette.3mf')) return parts.length + ' color groups. Import together and assign filaments in your slicer.';
   });
   return { section, action, selected, variant };

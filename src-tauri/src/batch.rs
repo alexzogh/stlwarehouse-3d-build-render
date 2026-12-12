@@ -66,7 +66,7 @@ pub fn list_models_in_folder(folder: String) -> Result<Vec<ModelEntry>, String> 
     Ok(entries)
 }
 
-/// Read a model file and return its contents as a base64 string.
+/// Return raw file bytes off the event loop.
 #[tauri::command]
 pub async fn read_model_bytes(path: String) -> Result<tauri::ipc::Response, String> {
     let bytes = tauri::async_runtime::spawn_blocking(move || fs::read(path))
@@ -88,16 +88,45 @@ pub fn read_model_file(path: String) -> Result<String, String> {
 
 /// Show a native save dialog and write the decoded bytes.
 /// Returns the chosen path, or None if the user cancelled.
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind")]
+enum Destination {
+    Dialog { name: String },
+    Batch { folder: String, name: String },
+    Slicer { slicer: String },
+}
+
 #[tauri::command]
-pub async fn save_output_file(
+pub async fn write_output(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Option<String>, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected binary output".into());
+    };
+    let meta = request
+        .headers()
+        .get("x-studio-output")
+        .ok_or("Missing destination")?;
+    let json = base64::engine::general_purpose::STANDARD
+        .decode(meta.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let destination: Destination = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    let data = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || match destination {
+        Destination::Dialog { name } => save_output_file(app, name, &data),
+        Destination::Batch { folder, name } => save_batch_output(folder, name, &data).map(Some),
+        Destination::Slicer { slicer } => open_in_slicer(slicer, &data).map(Some),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn save_output_file(
     app: tauri::AppHandle,
     default_name: String,
-    data_base64: String,
+    bytes: &[u8],
 ) -> Result<Option<String>, String> {
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(&data_base64)
-        .map_err(|e| format!("Invalid base64: {}", e))?;
-
     // Determine extension from default_name for the dialog filter.
     let ext = PathBuf::from(&default_name)
         .extension()
@@ -118,18 +147,13 @@ pub async fn save_output_file(
         None => return Ok(None),
     };
 
-    crate::storage::save(&file_path, &bytes)?;
+    crate::storage::save(&file_path, bytes)?;
     Ok(Some(file_path.to_string_lossy().into_owned()))
 }
 
 /// Write bytes directly to `<folder>/<file_name>` without a dialog (batch mode).
 /// Returns the written path.
-#[tauri::command]
-pub fn save_batch_output(
-    folder: String,
-    file_name: String,
-    data_base64: String,
-) -> Result<String, String> {
+fn save_batch_output(folder: String, file_name: String, bytes: &[u8]) -> Result<String, String> {
     // Sanitize: keep only the base file name, no path traversal.
     let binding = PathBuf::from(&file_name);
     let safe_name = binding
@@ -138,15 +162,11 @@ pub fn save_batch_output(
         .ok_or_else(|| format!("Invalid file name: {}", file_name))?
         .to_string();
 
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(&data_base64)
-        .map_err(|e| format!("Invalid base64: {}", e))?;
-
     let out_path = PathBuf::from(&folder).join(safe_name);
     if let Some(parent) = out_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {}", e))?;
     }
-    crate::storage::save(&out_path, &bytes)?;
+    crate::storage::save(&out_path, bytes)?;
     Ok(out_path.to_string_lossy().into_owned())
 }
 
@@ -193,17 +213,13 @@ pub async fn pick_image_file(app: tauri::AppHandle) -> Result<Option<String>, St
 }
 /// Keep the executable and arguments under native control. Only send the
 /// generated document to a supported local installation.
-#[tauri::command]
-pub fn open_in_slicer(slicer: String, data_base64: String) -> Result<String, String> {
+fn open_in_slicer(slicer: String, bytes: &[u8]) -> Result<String, String> {
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let programs = std::env::var_os("ProgramFiles").ok_or("Windows Program Files unavailable")?;
     let exe = slicer_path(std::path::Path::new(&programs), &slicer)
         .ok_or_else(|| format!("{slicer} unavailable. Export a 3MF and open it manually."))?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data_base64)
-        .map_err(|e| e.to_string())?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?;
@@ -213,7 +229,7 @@ pub fn open_in_slicer(slicer: String, data_base64: String) -> Result<String, Str
         .create_new(true)
         .open(&path)
         .map_err(|e| e.to_string())?;
-    file.write_all(&bytes).map_err(|e| e.to_string())?;
+    file.write_all(bytes).map_err(|e| e.to_string())?;
     drop(file);
     std::process::Command::new(exe)
         .arg(&path)

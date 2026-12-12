@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync, strToU8 } from 'fflate';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 import { existsSync } from 'node:fs';
@@ -27,6 +27,57 @@ try {
     await page.click('[data-section="' + name + '"]');
     assert.equal(await page.evaluate(() => document.body.dataset.workspace), name);
   }
+  async function openFile(id,name) {
+    const [chooser] = await Promise.all([page.waitForFileChooser(),page.evaluate(id=>document.getElementById(id).click(),id)]);
+    await chooser.accept([join(downloads,name)]);
+  }
+  const stl = await page.evaluate(() => {
+    const { THREE, texture } = window.__psv;
+    document.getElementById('bed-mm-per-unit').value='10';
+    return Array.from(texture.objectToBinarySTL(new THREE.Mesh(new THREE.BoxGeometry(100,40,30))));
+  });
+  await writeFile(join(downloads,'fixture.stl'),Buffer.from(stl));
+  await openFile('btn-open-file','fixture.stl');
+  await page.waitForFunction(()=>document.getElementById('model-info').textContent==='fixture.stl');
+  assert.equal(await page.$eval('#bed-mm-per-unit',e=>Number(e.value)),1);
+  await page.evaluate(()=>document.getElementById('btn-export-3mf').click());
+  const archive = unzipSync(await download('scene.3mf'));
+  const xml = new TextDecoder().decode(archive['3D/3dmodel.model']);
+  const vertices = [...xml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)];
+  assert.equal(vertices.length,8);
+  assert.deepEqual([1,2,3].map(i=>Math.max(...vertices.map(v=>+v[i]))-Math.min(...vertices.map(v=>+v[i]))),[100,40,30]);
+  await openFile('btn-open-file','scene.3mf');
+  await page.waitForFunction(()=>document.getElementById('model-info').textContent==='scene.3mf');
+  assert.deepEqual(await page.evaluate(()=>window.__psv.viewer.modelBBox.getSize(new window.__psv.THREE.Vector3()).toArray()),[100,40,30]);
+  archive['3D/3dmodel.model']=strToU8(xml.replace('unit="millimeter"','unit="inch"')
+    .replace('</resources>', '<object id="10" type="model"><components><component objectid="2" transform="1 0 0 0 1 0 0 0 1 3 0 0"/></components></object></resources>')
+    .replace(/<build>.*<\/build>/s,'<build><item objectid="10" transform="0 1 0 -1 0 0 0 0 1 0 2 0"/></build>'));
+  const box = await page.evaluate(async data=>{
+    const {viewer,THREE}=window.__psv;
+    const {object}=await viewer.parseModelData(Uint8Array.from(data).buffer,'nested.3mf');
+    const b=new THREE.Box3().setFromObject(object);
+    return [b.getSize(new THREE.Vector3()).toArray(),b.getCenter(new THREE.Vector3()).toArray()];
+  },Array.from(zipSync(archive)));
+  assert.deepEqual(box[0],[1016,2540,762]);
+  assert.equal(box[1][1],127);
+  await page.evaluate(()=>{
+    const {viewer,THREE}=window.__psv;
+    const group = new THREE.Group();
+    const part = new THREE.Mesh(new THREE.BoxGeometry());
+    part.position.x=37;
+    part.geometry.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(72).fill(0.25),3));
+    group.add(part);
+    viewer.addObject(group,'Offset',{fit:true});
+    document.getElementById('btn-project-save').click();
+  });
+  await download('project.swh');
+  await openFile('btn-project-open','project.swh');
+  await page.waitForFunction(()=>document.getElementById('project-status').textContent.includes('Opened'));
+  assert.deepEqual(await page.evaluate(()=>{
+    const part=window.__psv.viewer.getObjects().at(-1).children[0];
+    return [part.position.x,part.geometry.getAttribute('color').array[0]];
+  }),[37,0.25]);
+  console.log('Verified open/export/reopen scale, nested inch transforms, project offsets and paint');
   const dims = await page.evaluate(async () => {
     const { THREE, viewer, texture } = window.__psv;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(100,40,30));
@@ -73,8 +124,10 @@ try {
     }
     throw Error('Missing download ' + name);
   }
+  if (process.env.TEST_VIDEO) await page.$eval('#include-video',el=>el.checked=true);
   assert.match(await tool('Create listing ZIP'), /Saved/);
   const files = unzipSync(await download('studio-v1.zip'));
+  if (process.env.TEST_VIDEO) assert.equal(Buffer.from(files['images/turntable.mp4']).toString('ascii',4,8),'ftyp');
   assert.ok(files['print/part-1.stl'].length > 84);
   for (const name of ['iso','assembly','dimensions']) assert.ok(files['images/' + name + '.png'].length > 5000);
   assert.ok(files['print/assembly.3mf'].length > 100);
@@ -97,9 +150,15 @@ try {
   desktop.on('pageerror', error => errors.push(error.message));
   await desktop.evaluateOnNewDocument(() => {
     window.outputs = [];
+    const interval = window.setInterval;
+    window.setInterval = (fn,ms,...args) => {
+      if (ms === 120000) window.checkpoint = fn;
+      return interval(fn,ms,...args);
+    };
     window.__TAURI_INTERNALS__ = {
-      async invoke(command,args) {
+      async invoke(command,args,options) {
         switch (command) {
+          case 'checkpoint_bytes': window.snapshotLength=args.length; return;
           case 'pick_folder': return 'sample';
           case 'list_presets': return [];
           case 'list_models_in_folder':
@@ -109,9 +168,12 @@ try {
             const { THREE, texture } = window.__psv;
             return texture.objectToBinarySTL(new THREE.Mesh(new THREE.BoxGeometry(50,10,20))).buffer;
           }
-          case 'save_batch_output':
-            window.outputs.push([args.folder,args.fileName,args.dataBase64.length]);
-            return args.folder + '/' + args.fileName;
+          case 'write_output': {
+            const {folder,name,kind} = JSON.parse(atob(options.headers['x-studio-output']));
+            if (kind === 'Dialog') return null;
+            window.outputs.push([folder,name,args.byteLength]);
+            return folder + '/' + name;
+          }
           default: return null;
         }
       },
@@ -126,6 +188,13 @@ try {
     document.getElementById('btn-open-folder').click();
   });
   await desktop.waitForFunction(() => document.getElementById('batch-status').textContent.includes('ready'));
+  await desktop.evaluate(()=>{
+    document.getElementById('autosave-enabled').checked=true;
+    document.getElementById('bed-mm-per-unit').dispatchEvent(new Event('change',{bubbles:true}));
+    document.getElementById('btn-project-save').click();
+  });
+  await desktop.waitForFunction(()=>document.getElementById('project-status').textContent==='Cancelled');
+  assert.ok(await desktop.evaluate(async()=>{await window.checkpoint(); return window.snapshotLength>100;}));
   for (const mode of ['new','retry','resume']) {
     await desktop.evaluate(value => {
       window.retry = value !== 'new';

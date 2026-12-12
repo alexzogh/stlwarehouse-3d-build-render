@@ -15,7 +15,9 @@
     "meshoptimizer": "^0.25.0",
     "three": "^0.169.0",
     "three-bvh-csg": "^0.0.17",
-    "three-mesh-bvh": "^0.10.0"
+    "three-gpu-pathtracer": "^0.0.23",
+    "three-mesh-bvh": "^0.10.0",
+    "xatlas-web": "^0.1.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

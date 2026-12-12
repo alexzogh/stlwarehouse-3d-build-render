@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { installLibrary } from './library.js';
 import './studio.css';
+import { installPublishing } from './publish.js';
 import { installWorkflows } from './workflows.js';
 
 export function installStudio(context) {
@@ -61,7 +62,7 @@ export function installStudio(context) {
     if (['ArrowLeft', 'ArrowRight'].includes(e.key)) resize($('sidebar').offsetWidth + (e.key === 'ArrowLeft' ? -12 : 12));
   };
   new ResizeObserver(() => viewer._onResize()).observe($('canvas-container'));
-  installWorkflows(context, run, reveal);
+  installPublishing(context, installWorkflows(context, run, reveal));
   installLibrary(context, run);
   describe();
 }

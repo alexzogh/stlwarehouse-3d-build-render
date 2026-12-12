@@ -147,6 +147,7 @@ pub fn run() {
             batch::read_model_file,
             batch::save_output_file,
             batch::save_batch_output,
+            batch::open_in_slicer,
             batch::pick_folder,
             batch::pick_model_file,
             batch::pick_image_file,

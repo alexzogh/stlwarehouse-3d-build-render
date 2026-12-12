@@ -172,3 +172,34 @@ pub async fn pick_image_file(app: tauri::AppHandle) -> Result<Option<String>, St
         _ => None,
     })
 }
+/// Keep the executable and arguments under native control. Only send the
+/// generated document to a supported local installation.
+#[tauri::command]
+pub fn open_in_slicer(slicer: String, data_base64: String) -> Result<String, String> {
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let programs = std::env::var_os("ProgramFiles").ok_or("Windows Program Files unavailable")?;
+    let relative = match slicer.as_str() {
+        "OrcaSlicer" => "OrcaSlicer/orca-slicer.exe",
+        "Bambu Studio" => "Bambu Studio/bambu-studio.exe",
+        "PrusaSlicer" => "Prusa3D/PrusaSlicer/prusa-slicer.exe",
+        "Cura" => "UltiMaker Cura/UltiMaker-Cura.exe",
+        _ => return Err("Unsupported slicer".into()),
+    };
+    let exe = PathBuf::from(programs).join(relative);
+    if !exe.is_file() {
+        return Err(format!("{} not found. Export a 3MF and open it manually.", exe.display()));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64)
+        .map_err(|e| e.to_string())?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?;
+    let path = std::env::temp_dir().join(format!("studio-{}.3mf", stamp.as_nanos()));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+    drop(file);
+    std::process::Command::new(exe).arg(&path).spawn().map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}

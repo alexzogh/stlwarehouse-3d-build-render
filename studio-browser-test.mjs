@@ -32,6 +32,25 @@ try {
   await page.waitForSelector('.library-card', { timeout: 10000 });
   await page.click('.library-card');
   await page.waitForFunction(() => document.body.dataset.workspace === 'build');
+  async function tool(name) {
+    await page.evaluate(label => {
+      const button = [...document.querySelectorAll('#workflow button')].find(b => b.textContent === label);
+      button.closest('details').open = true;
+      button.click();
+    }, name);
+    await page.waitForFunction(label => [...document.querySelectorAll('#workflow button')]
+      .some(b => b.textContent === label && !b.disabled), { timeout: 15000 }, name);
+    return page.$eval('#studio-message', el => el.textContent);
+  }
+  await page.click('[data-section="print"]');
+  assert.match(await tool('Prepare for printing'), /Fits this build volume/);
+  assert.match(await tool('Map wall thickness'), /30.000 to 100.000/);
+  await page.click('[data-section="build"]');
+  await tool('Add step');
+  assert.match(await tool('Create variant · keep original'), /Original hidden/);
+  await page.click('[data-section="texture"]');
+  await tool('Paint matching faces on copy');
+  assert.equal(await page.evaluate(() => window.__psv.viewer.selected.name), 'Masked');
   assert.deepEqual(errors, []);
   console.log('Passed 800x600 workspaces, STL dimensions and local library round trip');
 } finally {

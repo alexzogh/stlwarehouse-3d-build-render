@@ -105,8 +105,8 @@ function buildModelXml(objects, mmPerUnit, withColors) {
   const scale = mmPerUnit;
   const resources = [];
   const buildItems = [];
-  let objectId = 1;
-  let materialId = 1;
+  let objectId = 2;
+  let materialId = 0;
   let vertexCount = 0;
   let triangleCount = 0;
   const colors = [];
@@ -129,9 +129,9 @@ function buildModelXml(objects, mmPerUnit, withColors) {
     let pidAttr = '';
     if (color != null) {
       // ARGB display colour (3MF uses alpha-first hex).
-      const argb = 'FF' + color.toString(16).padStart(6, '0').toUpperCase();
-      matLines.push(`<base name="mat${materialId}" displaycolor="${argb}"/>`);
-      pidAttr = ` pid="${materialId}" pindex="1"`;
+      const rgb = '#' + color.toString(16).padStart(6, '0').toUpperCase();
+      matLines.push(`<base name="mat${materialId}" displaycolor="${rgb}"/>`);
+      pidAttr = ` pid="1" pindex="${materialId}"`;
       colors.push({ objectId, color: '#' + color.toString(16).padStart(6, '0') });
       materialId++;
     }

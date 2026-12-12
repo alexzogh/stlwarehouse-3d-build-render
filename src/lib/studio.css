@@ -1,3 +1,4 @@
+.studio-tools [hidden], .studio-tools[hidden] { display: none !important; }
 body { font-size: 14px; }
 #sidebar > * { flex-shrink: 0; }
 #sidebar label, #sidebar .hint, #sidebar .btn, #sidebar input, #sidebar select { font-size: 12px; }

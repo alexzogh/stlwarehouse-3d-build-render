@@ -1501,7 +1501,7 @@ $('btn-meshopt-optimize').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 $('btn-export-3mf').addEventListener('click', async () => {
   try {
-    const objs = sceneManager.list().map((i) => i.object);
+    const objs = viewer.getObjects().filter(obj => obj.visible);
     if (!objs.length) return setStatus($('export-status'), 'Scene is empty', true);
     setStatus($('export-status'), 'Building 3MF…');
     const res = build3MF(objs, { mmPerUnit: bedMmPerUnit(), colors: true });
@@ -3978,7 +3978,7 @@ async function boot() {
 
 import { installStudio } from './lib/studio.js';
 installStudio({ viewer, sceneManager, projectBytes, restoreProject, saveBytes, activateSection,
-  bedMmPerUnit, refreshAll, markEdited, inTauri });
+  bedMmPerUnit, icutBedSize, toRootLocal, refreshAll, markEdited, inTauri });
 boot();
 
 // Debug hook for devtools / automated smoke tests.

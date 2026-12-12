@@ -5,6 +5,18 @@ import { captureScene } from './src/lib/scene.js';
 import { build3MF } from './src/lib/threemf-export.js';
 import { serializeProject, parseProjectZip, objectsFromProject, encodeGeometryBin } from './src/lib/project.js';
 
+import { segment, evaluateStack } from './src/lib/operations.js';
+const large = new THREE.Mesh(new THREE.BoxGeometry(300, 40, 300));
+const pieces = segment(large, { bedW: 200, bedH: 200, bedD: 200 }, {type:'none'}, 'xyz');
+assert.equal(pieces.length, 4);
+for (const piece of pieces) {
+  const size = new THREE.Box3().setFromObject(piece).getSize(new THREE.Vector3());
+  assert.ok(size.x <= 151 && size.z <= 151);
+}
+const smaller = evaluateStack(large, [{type:'Resize (%)',value:50,enabled:true}], 1);
+assert.equal(new THREE.Box3().setFromObject(smaller).max.x, 75);
+assert.equal(new THREE.Box3().setFromObject(large).max.x, 150);
+
 const root = new THREE.Group();
 const part = new THREE.Mesh(new THREE.BoxGeometry(100, 40, 30), new THREE.MeshStandardMaterial());
 part.position.x = 37;
@@ -22,6 +34,8 @@ for (const [axis, size] of [['x',100], ['y',40], ['z',30]]) {
   const coords = Array.from(xml.matchAll(new RegExp(' ' + axis + '="([^"]+)"', 'g')), m => Number(m[1]));
   assert.equal(Math.max(...coords) - Math.min(...coords), size);
 }
+assert.match(xml, /<object id="2" type="model" pid="1" pindex="0"/);
+assert.match(xml, /displaycolor="#[0-9A-F]{6}"/);
 const snapshot = () => captureScene(viewer).objects[0].meshes[0].geometry;
 const original = snapshot();
 root.position.x++;

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 // Call fn(mesh) for every mesh under object.
 export function eachMesh(object, fn) {
   object.traverse((o) => {
-    if (o.isMesh && o.geometry && o.geometry.isBufferGeometry) fn(o);
+    if (o.isMesh && !o.userData.isEdgeOverlay && o.geometry && o.geometry.isBufferGeometry) fn(o);
   });
 }
 

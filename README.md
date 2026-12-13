@@ -10,6 +10,8 @@ STLWarehouse Studio is a free, open-source Windows application for people who pr
 
 [Get started](#get-started) · [Explore the tools](#five-workspaces-one-scene) · [Choose a file format](#which-file-should-i-save) · [Performance](#performance-on-a-million-triangle-model) · [Development](#how-the-desktop-app-works) · [Roadmap](#whats-next)
 
+This branch contains the 0.3.0 Windows candidate. Read its [qualification results and open print checks](QUALIFICATION-0.3.0.md) before using it for production. The public release link above still points to 0.2.1.
+
 ## One model, two kinds of finish
 
 | Start with the mesh | Change what prints | Change how it looks on screen |

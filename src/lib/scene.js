@@ -331,6 +331,9 @@ export class SceneManager {
   // Deep-clone a top-level object (geometry buffers duplicated).
   cloneObject(obj) {
     const clone = obj.clone(true);
+    delete clone.userData.revisionId;
+    delete clone.userData.sourceId;
+    if (clone.userData.box) clone.userData.box.id = THREE.MathUtils.generateUUID();
     clone.traverse((child) => {
       if (child.isMesh) {
         child.geometry = child.geometry.clone();

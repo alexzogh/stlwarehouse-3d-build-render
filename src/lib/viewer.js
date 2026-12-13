@@ -635,7 +635,7 @@ export class Viewer {
         const geom = geoms[done];
         if (geom) {
           try {
-            if (typeof geom.computeBoundsTree === 'function') geom.computeBoundsTree();
+            if (typeof geom.computeBoundsTree === 'function') geom.computeBoundsTree({indirect:true});
           } catch (e) {
             // A failed BVH build is non-fatal: that geometry simply keeps the
             // standard (slower) raycast path.

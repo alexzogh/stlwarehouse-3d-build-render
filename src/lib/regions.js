@@ -1,209 +1,412 @@
 import * as T from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { $,value } from './plates.js';
+import { $, value } from './plates.js';
 import { digest } from './revisions.js';
 import { eachMesh } from './build/meshops.js';
 
-export function flat(source){
-  const meshes=[];
-  eachMesh(source,o=>meshes.push(o));
-  if(meshes.length!==1)throw Error('Choose a single mesh for face tools');
-  const m=meshes[0];
-  m.updateWorldMatrix(true,false);
-  const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
+export function flat(source) {
+  const meshes = [];
+  eachMesh(source, (o) => meshes.push(o));
+  if (meshes.length !== 1) throw Error('Choose a single mesh for face tools');
+  const m = meshes[0];
+  m.updateWorldMatrix(true, false);
+  const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
   return g.applyMatrix4(m.matrixWorld);
 }
-function triangle(p,i,t=new T.Triangle()){
-  t.a.fromBufferAttribute(p,3*i);
-  t.b.fromBufferAttribute(p,3*i+1);
-  t.c.fromBufferAttribute(p,3*i+2);
+function triangle(p, i, t = new T.Triangle()) {
+  t.a.fromBufferAttribute(p, 3 * i);
+  t.b.fromBufferAttribute(p, 3 * i + 1);
+  t.c.fromBufferAttribute(p, 3 * i + 2);
   return t;
 }
-export function topology(g,angle=45){
-  const p=g.attributes.position;
-  if(p.count>900000)throw Error('Region analysis is limited to 300,000 triangles');
-  const edges=new Map(),adj=[],normals=[],keys=[];
-  const issues={Open:new Set(),Nonmanifold:new Set(),Degenerate:new Set(),Overhang:new Set()};
-  const t=new T.Triangle();
-  for(let i=0;i<p.count/3;i++){
-    triangle(p,i,t);
-    const n=t.getNormal(new T.Vector3());
-    normals.push(n);adj.push([]);
-    if(!t.getArea())issues.Degenerate.add(i);
-    if(n.y < -Math.cos(angle*Math.PI/180))issues.Overhang.add(i);
-    const ids=[t.a,t.b,t.c].map(v=>v.toArray().join(','));
+export function topology(g, angle = 45) {
+  const p = g.attributes.position;
+  if (p.count > 900000) throw Error('Region analysis is limited to 300,000 triangles');
+  const edges = new Map(),
+    adj = [],
+    normals = [],
+    keys = [];
+  const issues = { Open: new Set(), Nonmanifold: new Set(), Degenerate: new Set(), Overhang: new Set() };
+  const t = new T.Triangle();
+  for (let i = 0; i < p.count / 3; i++) {
+    triangle(p, i, t);
+    const n = t.getNormal(new T.Vector3());
+    normals.push(n);
+    adj.push([]);
+    if (!t.getArea()) issues.Degenerate.add(i);
+    if (n.y < -Math.cos((angle * Math.PI) / 180)) issues.Overhang.add(i);
+    const ids = [t.a, t.b, t.c].map((v) => v.toArray().join(','));
     keys.push([...ids].sort().join('|'));
-    for(let k=0;k<3;k++){
-      const a=ids[k],b=ids[(k+1)%3],key=a<b?a+'|'+b:b+'|'+a;
-      if(!edges.has(key))edges.set(key,[]);
+    for (let k = 0; k < 3; k++) {
+      const a = ids[k],
+        b = ids[(k + 1) % 3],
+        key = a < b ? a + '|' + b : b + '|' + a;
+      if (!edges.has(key)) edges.set(key, []);
       edges.get(key).push(i);
     }
   }
-  for(const faces of edges.values()){
-    const [a,b]=faces;
-    if(faces.length===2){adj[a].push(b);adj[b].push(a);}
-    else for(const i of faces)issues[faces.length===1?'Open':'Nonmanifold'].add(i);
+  for (const faces of edges.values()) {
+    const [a, b] = faces;
+    if (faces.length === 2) {
+      adj[a].push(b);
+      adj[b].push(a);
+    } else for (const i of faces) issues[faces.length === 1 ? 'Open' : 'Nonmanifold'].add(i);
   }
-  return {issues,adj,normals,keys};
+  return { issues, adj, normals, keys };
 }
-export function grow({adj,normals},seed,angle){
-  if(!adj[seed])throw Error('Choose a valid triangle number');
-  const faces=new Set([seed]);
-  const threshold=Math.cos(angle*Math.PI/180)-1e-8;
-  for(const a of faces)for(const b of adj[a])if(normals[a].dot(normals[b])>=threshold)faces.add(b);
+export function grow({ adj, normals }, seed, angle) {
+  if (!adj[seed]) throw Error('Choose a valid triangle number');
+  const faces = new Set([seed]);
+  const threshold = Math.cos((angle * Math.PI) / 180) - 1e-8;
+  for (const a of faces) for (const b of adj[a]) if (normals[a].dot(normals[b]) >= threshold) faces.add(b);
   return faces;
 }
 
-export function transfer(source,target,tolerance,color){
-  const base=flat(source),bvh=new MeshBVH(base,{indirect:true});
-  const g=flat(target),p=g.attributes.position;
-  const uv=base.attributes.uv,paint=base.attributes.color;
-  const colors=new T.BufferAttribute(new Float32Array(p.count*3),3);
-  const tex=uv?new T.BufferAttribute(new Float32Array(p.count*2),2):null;
-  let review=0;
-  const t=new T.Triangle(),s=new T.Triangle(),v=new T.Vector3(),n=new T.Vector3(),m=new T.Vector3(),bary=new T.Vector3();
-  for(let i=0;i<p.count/3;i++){
-    triangle(p,i,t);
-    const hit=bvh.closestPointToPoint(t.getMidpoint(v));
-    triangle(base.attributes.position,hit.faceIndex,s);
-    const fresh=hit.distance>tolerance || t.getNormal(n).dot(s.getNormal(m))<0.92;
-    if(fresh)review++;
-    for(let j=3*i;j<3*i+3;j++){
-      const closest=fresh?null:bvh.closestPointToPoint(v.fromBufferAttribute(p,j));
-      if(!closest || closest.distance>tolerance){
-        colors.setXYZ(j,color.r,color.g,color.b);continue;
+export function transfer(source, target, tolerance, color) {
+  const base = flat(source),
+    bvh = new MeshBVH(base, { indirect: true });
+  const g = flat(target),
+    p = g.attributes.position;
+  const uv = base.attributes.uv,
+    paint = base.attributes.color;
+  const colors = new T.BufferAttribute(new Float32Array(p.count * 3), 3);
+  const tex = uv ? new T.BufferAttribute(new Float32Array(p.count * 2), 2) : null;
+  let review = 0;
+  const t = new T.Triangle(),
+    s = new T.Triangle(),
+    v = new T.Vector3(),
+    n = new T.Vector3(),
+    m = new T.Vector3(),
+    bary = new T.Vector3();
+  for (let i = 0; i < p.count / 3; i++) {
+    triangle(p, i, t);
+    const hit = bvh.closestPointToPoint(t.getMidpoint(v));
+    triangle(base.attributes.position, hit.faceIndex, s);
+    const fresh = hit.distance > tolerance || t.getNormal(n).dot(s.getNormal(m)) < 0.92;
+    if (fresh) review++;
+    for (let j = 3 * i; j < 3 * i + 3; j++) {
+      const closest = fresh ? null : bvh.closestPointToPoint(v.fromBufferAttribute(p, j));
+      if (!closest || closest.distance > tolerance) {
+        colors.setXYZ(j, color.r, color.g, color.b);
+        continue;
       }
       // Prefer the centroid's face at shared edges to keep UV seams sharp.
-      const onFace=s.closestPointToPoint(v,bary).distanceTo(v)<=tolerance;
-      const face=onFace?hit.faceIndex:closest.faceIndex;
-      const src=onFace?s:triangle(base.attributes.position,face);
-      src.getBarycoord(onFace?v:closest.point,bary);
-      const start=face*3;
-      const blend=(attr,k)=>attr.getComponent(start,k)*bary.x+attr.getComponent(start+1,k)*bary.y+attr.getComponent(start+2,k)*bary.z;
-      if(tex)tex.setXY(j,blend(uv,0),blend(uv,1));
-      if(paint)colors.setXYZ(j,blend(paint,0),blend(paint,1));
-      else colors.setXYZ(j,1,1,1);
+      const onFace = s.closestPointToPoint(v, bary).distanceTo(v) <= tolerance;
+      const face = onFace ? hit.faceIndex : closest.faceIndex;
+      const src = onFace ? s : triangle(base.attributes.position, face);
+      src.getBarycoord(onFace ? v : closest.point, bary);
+      const start = face * 3;
+      const blend = (attr, k) =>
+        attr.getComponent(start, k) * bary.x +
+        attr.getComponent(start + 1, k) * bary.y +
+        attr.getComponent(start + 2, k) * bary.z;
+      if (tex) tex.setXY(j, blend(uv, 0), blend(uv, 1));
+      if (paint) colors.setXYZ(j, blend(paint, 0), blend(paint, 1));
+      else colors.setXYZ(j, 1, 1, 1);
     }
   }
-  if(tex)g.setAttribute('uv',tex);
-  g.setAttribute('color',colors);
+  if (tex) g.setAttribute('uv', tex);
+  g.setAttribute('color', colors);
   base.dispose();
-  return {mesh:new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true})),review};
+  return { mesh: new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true })), review };
 }
 
-function subset(g,faces){
-  const p=g.attributes.position,xyz=[];
-  for(const i of faces)xyz.push(...p.array.subarray(i*9,i*9+9));
-  const out=new T.BufferGeometry();
-  out.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+function subset(g, faces) {
+  const p = g.attributes.position,
+    xyz = [];
+  for (const i of faces) xyz.push(...p.array.subarray(i * 9, i * 9 + 9));
+  const out = new T.BufferGeometry();
+  out.setAttribute('position', new T.Float32BufferAttribute(xyz, 3));
   return out;
 }
-export function installRegions(context,{section,action,selected,variant}){
-  const {viewer,sceneManager,bedMmPerUnit}=context;
-  const panel=section(['print','build','texture'],'Face diagnostics and regions');
-  panel.insertAdjacentHTML('beforeend',`
+export function installRegions(context, { section, action, selected, variant }) {
+  const { viewer, sceneManager, bedMmPerUnit } = context;
+  const panel = section(['print', 'build', 'texture'], 'Face diagnostics and regions');
+  panel.insertAdjacentHTML(
+    'beforeend',
+    `
     <label>Issue<select id="face-kind"><option>Open</option><option>Nonmanifold</option><option>Degenerate</option><option>Overhang</option></select></label>
     <label>Region<input id="face-name" value="Detail" maxlength="64"></label>
+    <label>Click faces<select id="region-brush"><option value="">Off</option><option>Seed</option><option>Include</option><option>Exclude</option></select></label>
     <label>Seed face (1-based)<input type="number" id="face-seed" min="1" value="1"></label>
     <label>Grow across °<input type="number" id="face-angle" min="0" max="180" value="35"></label>
-    <label>Paint / new faces<input id="face-color" type="color" value="#ff713e"></label>`);
-  let overlay,prior;
-  function clear(){
-    if(!overlay)return;
-    overlay.removeFromParent();overlay.geometry.dispose();overlay.material.dispose();overlay=null;
+    <label>Paint / new faces<input id="face-color" type="color" value="#ff713e"></label>`,
+  );
+  let overlay, prior;
+  function clear() {
+    if (!overlay) return;
+    overlay.removeFromParent();
+    overlay.geometry.dispose();
+    overlay.material.dispose();
+    overlay = null;
   }
-  document.addEventListener('studio-selection',clear);
-  function highlight(g,faces){
+  document.addEventListener('studio-selection', clear);
+  function highlight(g, faces, frame = true) {
     clear();
-    if(!faces.size)return;
-    const geo=subset(g,faces);
-    overlay=new T.Mesh(geo,new T.MeshBasicMaterial({side:T.DoubleSide,color:0xff5e36,transparent:true,opacity:.78,depthTest:false,depthWrite:false}));
-    overlay.renderOrder=999;
+    if (!faces.size) return;
+    const geo = subset(g, faces);
+    overlay = new T.Mesh(
+      geo,
+      new T.MeshBasicMaterial({
+        side: T.DoubleSide,
+        color: 0xff5e36,
+        transparent: true,
+        opacity: 0.78,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    overlay.renderOrder = 999;
     viewer.scene.add(overlay);
+    if (!frame) return;
     geo.computeBoundingSphere();
-    const {center,radius}=geo.boundingSphere;
-    const dir=viewer.camera.position.clone().sub(viewer.controls.target).normalize();
+    const { center, radius } = geo.boundingSphere;
+    const dir = viewer.camera.position.clone().sub(viewer.controls.target).normalize();
     viewer.controls.target.copy(center);
-    viewer.camera.position.copy(center).addScaledVector(dir,Math.max(radius*3,viewer.camera.near*4));
+    viewer.camera.position.copy(center).addScaledVector(dir, Math.max(radius * 3, viewer.camera.near * 4));
     viewer.controls.update();
   }
-  action(panel,'Locate issue',()=>{
-    const g=flat(selected()),info=topology(g,value('profile-angle')),kind=$('face-kind').value;
-    const faces=info.issues[kind];
-    highlight(g,faces);
-    const keys=new Set([...faces].map(i=>info.keys[i]));
-    const same=prior?.kind===kind?[...keys].filter(k=>prior.keys.has(k)).length:null;
-    const report=faces.size+' affected faces'+(same===null?'':' · '+(prior.keys.size-same)+' resolved · '+same+' remaining · '+(keys.size-same)+' new');
-    prior={kind,keys};
-    if(faces.size)$('face-seed').value=faces.values().next().value+1;
+  action(panel, 'Locate issue', () => {
+    const g = flat(selected()),
+      info = topology(g, value('profile-angle')),
+      kind = $('face-kind').value;
+    const faces = info.issues[kind];
+    highlight(g, faces);
+    const keys = new Set([...faces].map((i) => info.keys[i]));
+    const same = prior?.kind === kind ? [...keys].filter((k) => prior.keys.has(k)).length : null;
+    const report =
+      faces.size +
+      ' affected faces' +
+      (same === null
+        ? ''
+        : ' · ' +
+          (prior.keys.size - same) +
+          ' resolved · ' +
+          same +
+          ' remaining · ' +
+          (keys.size - same) +
+          ' new');
+    prior = { kind, keys };
+    if (faces.size) $('face-seed').value = faces.values().next().value + 1;
     return report;
   });
-  action(panel,'Clear highlights',clear);
-  function key(){return 'region:'+ $('face-name').value.trim();}
-  async function stamp(o){
-    let g;eachMesh(o,m=>g=m.geometry);
-    return await digest(g.attributes.position.array)+(g.index?await digest(new Uint32Array(g.index.array)):'');
+  action(panel, 'Clear highlights', clear);
+  function key() {
+    return 'region:' + $('face-name').value.trim();
   }
-  action(panel,'Save connected region',async()=>{
-    const o=selected(),g=flat(o),faces=grow(topology(g),value('face-seed')-1,value('face-angle'));
-    const record={hash:await stamp(o),ids:[...faces]};
-    sceneManager.mutate(()=>{o.userData.regions={...o.userData.regions,[key()]:record};},'Save region');
-    highlight(g,faces);
-    return faces.size+' faces stored. Use 180° to grow across the shell.';
+  async function stamp(o) {
+    let g;
+    eachMesh(o, (m) => (g = m.geometry));
+    return (
+      (await digest(g.attributes.position.array)) +
+      (g.index ? await digest(new Uint32Array(g.index.array)) : '')
+    );
+  }
+  action(panel, 'Save connected region', async () => {
+    const o = selected(),
+      g = flat(o),
+      faces = grow(topology(g), value('face-seed') - 1, value('face-angle'));
+    const record = { hash: await stamp(o), ids: [...faces] };
+    sceneManager.mutate(() => {
+      o.userData.regions = { ...o.userData.regions, [key()]: record };
+    }, 'Save region');
+    highlight(g, faces);
+    return faces.size + ' faces stored. Use 180° to grow across the shell.';
   });
-  async function region(o){
-    const record=o.userData.regions?.[key()];
-    if(!record)throw Error('Save this region first');
-    if(record.hash!==await stamp(o))throw Error('Stale region. Reselect faces on the changed mesh.');
+  async function region(o) {
+    const record = o.userData.regions?.[key()];
+    if (!record) throw Error('Save this region first');
+    if (record.hash !== (await stamp(o))) throw Error('Stale region. Reselect faces on the changed mesh.');
     return new Set(record.ids);
   }
-  action(panel,'Show region',async()=>{
-    const o=selected();highlight(flat(o),await region(o));
+  let painting = Promise.resolve();
+  $('region-brush').addEventListener('paint-face', ({ detail }) => {
+    const mode = $('region-brush').value;
+    $('face-seed').value = detail + 1;
+    if (mode === 'Seed') return;
+    const name = key(),
+      o = viewer.selected;
+    painting = painting
+      .then(async () => {
+        if (selected() !== o) return;
+        const g = flat(o),
+          hash = await stamp(o);
+        const previous = o.userData.regions?.[name];
+        if (previous && previous.hash !== hash) throw Error('Region is stale. Save a new region first.');
+        const ids = new Set(previous?.ids || []);
+        const excluded = new Set(previous?.excluded || []);
+        if (mode === 'Include') {
+          ids.add(detail);
+          excluded.delete(detail);
+        } else {
+          ids.delete(detail);
+          excluded.add(detail);
+        }
+        const record = { hash, ids: [...ids], excluded: [...excluded] };
+        sceneManager.mutate(() => {
+          o.userData.regions = { ...o.userData.regions, [name]: record };
+        }, 'Paint ' + mode);
+        highlight(g, ids, false);
+        $('studio-message').textContent = ids.size + ' required faces · ' + excluded.size + ' forbidden';
+      })
+      .catch((e) => ($('studio-message').textContent = e.message));
   });
-  action(panel,'Protect region from cuts',async()=>{
-    const o=selected(),g=flat(o),ids=await region(o);
-    const mask=new T.BufferAttribute(new Uint8Array(g.attributes.position.count),1);
-    for(const i of ids)mask.array.fill(1,i*3,i*3+3);
-    g.setAttribute('keepOut',mask);
-    variant(o,[new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:!!g.attributes.color}))],'Protected model');
-    return ids.size+' faces protected in segmentation plans';
+  action(panel, 'Show region', async () => {
+    const o = selected();
+    highlight(flat(o), await region(o));
   });
-  action(panel,'Paint region',async()=>{
-    const o=selected(),g=flat(o),ids=await region(o),color=new T.Color($('face-color').value);
-    const attr=g.attributes.color||new T.BufferAttribute(new Float32Array(g.attributes.position.count*3).fill(1),3);
-    for(const i of ids)for(let j=3*i;j<3*i+3;j++)attr.setXYZ(j,color.r,color.g,color.b);
-    g.setAttribute('color',attr);
-    variant(o,[new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true}))],'Region paint');
-  });
-  action(panel,'Transfer surface to active model',()=>{
-    const target=selected(),[source,...rest]=[...viewer.selectedSet].filter(o=>o!==target);
-    if(!source||rest.length)throw Error('Select the original, then Ctrl-select the edited model');
-    const {mesh,review}=transfer(source,target,0.01/bedMmPerUnit(),new T.Color($('face-color').value));
-    variant(target,[mesh],'Transferred surface');
-    return review+' new or ambiguous faces marked with the chosen color';
-  });
-  action(panel,'Generate supports for region',async()=>{
-    const o=selected(),g=flat(o),ids=await region(o),mm=bedMmPerUnit();
-    const bvh=new MeshBVH(g,{indirect:true}),pillars=[],ray=new T.Ray(),contact=new Set();
-    const t=new T.Triangle(),v=new T.Vector3(),n=new T.Vector3();
-    for(const i of ids){
-      triangle(g.attributes.position,i,t);
-      if(t.getNormal(n).y>=0 || t.getMidpoint(v).y<=0)continue;
-      ray.origin.copy(v);ray.origin.y-=0.001/mm;ray.direction.set(0,-1,0);
-      if(bvh.raycastFirst(ray,T.DoubleSide,0,v.y))continue;
-      if(pillars.some(p=>Math.hypot(p.x-v.x,p.z-v.z)*mm<2))continue;
-      pillars.push(v.clone());contact.add(i);
-      if(pillars.length>=200)break;
+  action(panel, 'Measure region walls', async () => {
+    const o = selected(),
+      g = flat(o),
+      faces = await region(o),
+      mm = bedMmPerUnit();
+    const bvh = new MeshBVH(g, { indirect: true }),
+      ray = new T.Ray(),
+      t = new T.Triangle();
+    let min = Infinity,
+      unresolved = 0;
+    const thin = new Set(),
+      threshold = value('profile-wall');
+    for (const id of faces) {
+      triangle(g.attributes.position, id, t);
+      t.getMidpoint(ray.origin);
+      t.getNormal(ray.direction).negate();
+      const hit = bvh.raycastFirst(ray, T.DoubleSide, 1e-5 / mm);
+      if (!hit) {
+        unresolved++;
+        continue;
+      }
+      const thickness = hit.distance * mm;
+      min = Math.min(min, thickness);
+      if (thickness < threshold) thin.add(id);
     }
-    if(!pillars.length)throw Error('No clear paths to the bed on downward faces');
-    const group=new T.Group();
-    for(const p of pillars){
-      const mesh=new T.Mesh(new T.CylinderGeometry(.3/mm,.8/mm,p.y,10),new T.MeshStandardMaterial());
-      mesh.position.set(p.x,p.y/2,p.z);group.add(mesh);
+    highlight(g, thin);
+    return (
+      thin.size +
+      ' thin · ' +
+      unresolved +
+      ' unresolved · minimum ' +
+      (isFinite(min) ? min.toFixed(3) + ' mm' : 'unknown')
+    );
+  });
+  panel.insertAdjacentHTML(
+    'beforeend',
+    '<label>Relief mm<input id="region-relief" type="number" value="0.25" step="any" min="0.001" max="10"></label>',
+  );
+  action(panel, 'Texture region', async () => {
+    const o = selected(),
+      g = flat(o),
+      ids = await region(o),
+      mm = bedMmPerUnit();
+    const p = g.attributes.position,
+      offset = value('region-relief') / mm;
+    // Split each selected triangle at its centroid. The perimeter stays
+    // fixed so neighbouring triangles still share the same boundary.
+    const points = [],
+      t = new T.Triangle(),
+      v = new T.Vector3(),
+      n = new T.Vector3();
+    for (let i = 0; i < p.count / 3; i++) {
+      triangle(p, i, t);
+      const { a, b, c } = t;
+      const emit = (q) => points.push(q.x, q.y, q.z);
+      if (ids.has(i)) {
+        t.getMidpoint(v).addScaledVector(t.getNormal(n), offset);
+        for (const q of [a, b, v, b, c, v, c, a, v]) emit(q);
+      } else {
+        emit(a);
+        emit(b);
+        emit(c);
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(points, 3));
+    geo.computeVertexNormals();
+    variant(o, [new T.Mesh(geo, new T.MeshStandardMaterial())], 'Faceted relief');
+    return 'Added relief to ' + ids.size + ' faces. Original retained.';
+  });
+  action(panel, 'Protect region from cuts', async () => {
+    const o = selected(),
+      g = flat(o),
+      ids = await region(o);
+    const mask = new T.BufferAttribute(new Uint8Array(g.attributes.position.count), 1);
+    for (const i of ids) mask.array.fill(1, i * 3, i * 3 + 3);
+    g.setAttribute('keepOut', mask);
+    variant(
+      o,
+      [new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: !!g.attributes.color }))],
+      'Protected model',
+    );
+    return ids.size + ' faces protected in segmentation plans';
+  });
+  action(panel, 'Paint region', async () => {
+    const o = selected(),
+      g = flat(o),
+      ids = await region(o),
+      color = new T.Color($('face-color').value);
+    const attr =
+      g.attributes.color ||
+      new T.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3);
+    for (const i of ids) for (let j = 3 * i; j < 3 * i + 3; j++) attr.setXYZ(j, color.r, color.g, color.b);
+    g.setAttribute('color', attr);
+    variant(o, [new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true }))], 'Region paint');
+  });
+  action(panel, 'Transfer surface to active model', () => {
+    const target = selected(),
+      [source, ...rest] = [...viewer.selectedSet].filter((o) => o !== target);
+    if (!source || rest.length) throw Error('Select the original, then Ctrl-select the edited model');
+    const { mesh, review } = transfer(
+      source,
+      target,
+      0.01 / bedMmPerUnit(),
+      new T.Color($('face-color').value),
+    );
+    variant(target, [mesh], 'Transferred surface');
+    return review + ' new or ambiguous faces marked with the chosen color';
+  });
+  action(panel, 'Generate supports for region', async () => {
+    const o = selected(),
+      g = flat(o),
+      ids = await region(o),
+      mm = bedMmPerUnit();
+    const excluded = o.userData.regions[key()].excluded || [];
+    const forbidden = excluded.length ? new MeshBVH(subset(g, excluded)) : null;
+    const bvh = new MeshBVH(g, { indirect: true }),
+      pillars = [],
+      ray = new T.Ray(),
+      contact = new Set();
+    const t = new T.Triangle(),
+      v = new T.Vector3(),
+      n = new T.Vector3();
+    for (const i of ids) {
+      triangle(g.attributes.position, i, t);
+      if (t.getNormal(n).y >= 0 || t.getMidpoint(v).y <= 0) continue;
+      if (forbidden?.closestPointToPoint(v).distance <= 0.3 / mm) continue;
+      ray.origin.copy(v);
+      ray.origin.y -= 0.001 / mm;
+      ray.direction.set(0, -1, 0);
+      if (bvh.raycastFirst(ray, T.DoubleSide, 0, v.y)) continue;
+      if (pillars.some((p) => Math.hypot(p.x - v.x, p.z - v.z) * mm < 2)) continue;
+      pillars.push(v.clone());
+      contact.add(i);
+      if (pillars.length >= 200) break;
+    }
+    if (!pillars.length) throw Error('No clear paths to the bed on downward faces');
+    const group = new T.Group();
+    for (const p of pillars) {
+      const mesh = new T.Mesh(
+        new T.CylinderGeometry(0.3 / mm, 0.8 / mm, p.y, 10),
+        new T.MeshStandardMaterial(),
+      );
+      mesh.position.set(p.x, p.y / 2, p.z);
+      group.add(mesh);
     }
     group.applyMatrix4(viewer.model.matrixWorld.clone().invert());
-    sceneManager.mutate(()=>viewer.addObject(group,'Region supports',{normalize:false,select:false}),'Generate supports');
-    highlight(g,contact);
-    return pillars.length+' plate contacts. Inspect pillar clearances before slicing.';
+    sceneManager.mutate(
+      () => viewer.addObject(group, 'Region supports', { normalize: false, select: false }),
+      'Generate supports',
+    );
+    highlight(g, contact);
+    return pillars.length + ' plate contacts. Inspect pillar clearances before slicing.';
   });
 }

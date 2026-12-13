@@ -163,16 +163,22 @@ try {
           case 'pick_folder': return 'sample';
           case 'list_presets': return [];
           case 'list_models_in_folder':
+            if(window.product)return Array.from({length:10},(_,i)=>({name:i+'.stl',path:i+'.stl',modifiedMs:1,size:684}));
             return ['box.stl','second.stl',...Array.from({length:extra},(_,i)=>i+'.stl')].map(name => ({name, path:name, modifiedMs:1, size:684}));
           case 'read_model_bytes': {
             if (args.path === 'second.stl' && !window.retry) throw Error('Simulated read failure');
             const { THREE, texture } = window.__psv;
-            return texture.objectToBinarySTL(new THREE.Mesh(new THREE.BoxGeometry(50,10,20))).buffer;
+            const width=window.product?2**parseInt(args.path):50;
+            return texture.objectToBinarySTL(new THREE.Mesh(new THREE.BoxGeometry(width,10,20))).buffer;
           }
           case 'write_output': {
             const {folder,name,kind} = JSON.parse(atob(options.headers['x-studio-output']));
             if (kind === 'Dialog') return null;
-            window.outputs.push([folder,name,args.byteLength]);
+            if(window.product){
+              const image=await createImageBitmap(new Blob([args],{type:'image/png'}));
+              window.outputs.push([name,image.width,image.height]);
+              image.close();
+            }else window.outputs.push([folder,name,args.byteLength]);
             return folder + '/' + name;
           }
           default: return null;
@@ -223,6 +229,29 @@ try {
   assert.equal(await desktop.$$eval('.library-card', els => els.length),2);
   assert.match(await desktop.$eval('#studio-message', el => el.textContent),new RegExp((extra+1)+' duplicates'));
   console.log('Verified folder indexing, duplicate detection, batch isolation, retry and resume with simulated desktop file I/O');
+  if(process.env.TEST_BATCH){
+    await desktop.evaluate(async()=>{
+      window.product=true;
+      window.outputs=[];
+      const field=id=>document.getElementById(id);
+      field('shot-views').value='front, iso';
+      field('shot-size').value='320';
+      await field('shot-save').onclick();
+      field('shot-size').value='512';
+      await field('shot-load').onclick();
+      field('batch-mode').value='new';
+      field('btn-batch-run').click();
+    });
+    await desktop.waitForFunction(()=>!document.getElementById('btn-batch-run').disabled,{timeout:120000});
+    const outputs=await desktop.evaluate(()=>window.outputs);
+    assert.equal(outputs.length,40,await desktop.$eval('#batch-status',e=>e.textContent));
+    for(const [name,w,h] of outputs){
+      assert.match(name,/studio-(front|iso)(-thumb)?\.png$/);
+      assert.equal(w,name.includes('thumb')?256:320);
+      assert.equal(w,h);
+    }
+    console.log('Verified saved shot list across ten different sizes, 20 views and 20 thumbnails');
+  }
   const recovery = await browser.newPage();
   recovery.on('pageerror',error=>errors.push(error.message));
   await recovery.evaluateOnNewDocument(data=>{

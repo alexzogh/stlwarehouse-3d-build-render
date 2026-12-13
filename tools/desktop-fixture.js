@@ -88,6 +88,9 @@
     const exportMs=Math.round(performance.now()-started);
     const metadata=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({kind:'Batch',folder,name:'batch.3mf'}))));
     await send('write_output',new Uint8Array(bytes),{headers:{'x-studio-output':metadata}});
+    const stored=await send('file_digest',{path:folder+'/batch.3mf'});
+    const expected=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+    if(stored!==expected)throw Error('Streaming digest mismatch');
     for(let i=0;i<2;i++){
       sphere.position.x=i*20;
       await tool('btn-project-save','project-status','Saved');

@@ -9,6 +9,7 @@ const root = path.dirname(here);
 
 const tests = [
   'tools/roadmap-test.mjs',
+  'tools/queue-restart-test.mjs',
   'tools/studio-test.mjs',
   'tools/batch2-test.mjs',
   'tools/threads-test.mjs',

@@ -8,6 +8,7 @@ import { MaterialManager, MaterialModes, PBRPresets, listMaterialPresets } from 
 import { LightingManager, LIGHTING_PRESETS } from './lib/lighting.js';
 import { BackgroundManager, BackgroundTypes } from './lib/background.js';
 import { takeScreenshot, create360Video, render360Video } from './lib/export.js';
+import { digest } from './lib/revisions.js';
 import { runBatch, prepareBatch, batchHistory } from './lib/batch.js';
 import { SceneManager, captureScene, restoreScene } from './lib/scene.js';
 import { PrimitiveTypes, makePrimitive } from './lib/build/primitives.js';
@@ -452,7 +453,9 @@ async function loadModelFromPath(path) {
       $('model-info').textContent=name;
       return;
     }
-    await viewer.loadModel(bytes.buffer, name);
+    const sourceHash=await digest(bytes);
+    const {object}=await viewer.loadModel(bytes.buffer, name);
+    object.userData.sourceHash=sourceHash;
     sceneManager.history.clear();
     for (const id of ['bed-mm-per-unit','thread-scale','raft-mm-per-unit']) $(id).value = '1';
     refreshBed();
@@ -472,7 +475,9 @@ async function loadModelFromPath(path) {
 async function loadModelFromFile(file) {
   try {
     const buf = await file.arrayBuffer();
-    await viewer.loadModel(buf, file.name);
+    const sourceHash=await digest(buf);
+    const {object}=await viewer.loadModel(buf, file.name);
+    object.userData.sourceHash=sourceHash;
     sceneManager.history.clear();
     for (const id of ['bed-mm-per-unit','thread-scale','raft-mm-per-unit']) $(id).value = '1';
     refreshBed();
@@ -494,7 +499,9 @@ async function loadModelFromFile(file) {
 async function addModelToScene(file) {
   try {
     const buf = await file.arrayBuffer();
+    const sourceHash=await digest(buf);
     const { object } = await viewer.parseModelData(buf, file.name);
+    object.userData.sourceHash=sourceHash;
     object.scale.multiplyScalar(1 / bedMmPerUnit());
     sceneManager.mutate(() => {
       viewer.addObject(object, file.name, { normalize: true, fit: true });
@@ -600,6 +607,12 @@ viewer.renderer.domElement.addEventListener('pointerup', (e) => {
   );
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(ndc, viewer.camera);
+
+  if ($('region-brush')?.value && viewer.selected && !$('region-brush').closest('details').hidden && $('region-brush').closest('details').open) {
+    const hit=raycaster.intersectObject(viewer.selected,true).find(h=>h.face && h.object.isMesh);
+    if(hit)$('region-brush').dispatchEvent(new CustomEvent('paint-face',{detail:hit.faceIndex}));
+    return;
+  }
 
   // Face-extrude mode: pick a triangle on the selected object.
   if ($('extrude-face-mode').checked && viewer.selected) {
@@ -2756,11 +2769,15 @@ for(const op of ['save','load'])$('shot-'+op).onclick=async()=>{
   try{
     const key='studio.shots.'+$('shot-name').value.trim();
     if(op==='save'){
-      localStorage.setItem(key,JSON.stringify({shots:shotSettings(true),appearance:capturePresetState('shots')}));
+      localStorage.setItem(key,JSON.stringify({shots:shotSettings(true),appearance:capturePresetState('shots'),
+        video:['v360-duration','v360-size','v360-fps'].map(id=>[id,$(id).value]),
+        actions:Array.from($('batch-actions').selectedOptions,o=>o.value)}));
     }else{
       const template=JSON.parse(localStorage.getItem(key));
       if(!template)throw Error('Unknown shot list');
       await applyPresetState(template.appearance);
+      for(const [id,v] of template.video||[])$(id).value=v;
+      if(template.actions)for(const opt of $('batch-actions').options)opt.selected=template.actions.includes(opt.value);
       $('shot-size').value=template.shots.size;
       $('shot-views').value=template.shots.views.join(', ');
       $('shot-prefix').value=template.shots.prefix.slice(0,-1);

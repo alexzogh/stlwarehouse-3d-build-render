@@ -85,6 +85,7 @@ fn main() {
             test_output,
             test_pick,
             batch::read_model_bytes,
+            batch::file_digest,
             presets::list_presets,
             finish_test
         ])

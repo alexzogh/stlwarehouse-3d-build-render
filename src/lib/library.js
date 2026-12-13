@@ -142,6 +142,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
         watched=folder;
         const models = await listModelsInFolder(folder);
         const cards = await read('cards');
+        const candidates=cards.filter(c=>c.volCm3>0 && c.areaCm2>0);
         const shapes = new Map(cards.filter(c=>c.fingerprint).map(c=>[c.fingerprint,c]));
         let matches=0;
         const hashes = new Set(cards.map(c => c.hash));
@@ -175,7 +176,10 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               const bytes = record ? record.subarray(32) : await readModelBytes(model.path);
               const digest = record ? record.subarray(0,32) : await crypto.subtle.digest('SHA-256',bytes);
               const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
-              if (old?.hash===hash && old.fingerprint) {indexed++; continue;}
+              if (old?.hash===hash && old.fingerprint && old.folder && old.areaCm2) {
+                if(old.modifiedMs!==model.modifiedMs)await update({...old,...model,folder},null,false);
+                indexed++;continue;
+              }
               if(!old && missing.has(hash)){
                 const prior=missing.get(hash);
                 await update({...prior,...model,folder,time:Date.now()},null,false);
@@ -189,6 +193,10 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               if (match) matches++;
               if (fingerprint && !similar) shapes.set(fingerprint,model);
               const report = await inspectObject(stage.model);
+              const {volCm3,areaCm2}=report;
+              const near=!match && candidates.find(c=>c.path!==model.path && Math.abs(c.volCm3-volCm3)<.01*volCm3 && Math.abs(c.areaCm2-areaCm2)<.02*areaCm2);
+              if(near)matches++;
+              candidates.push({...model,volCm3,areaCm2});
               const image = await createImageBitmap(await stage.captureFrameSized(320,240));
               const canvas = document.createElement('canvas');
               canvas.width = 320;
@@ -197,9 +205,9 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               image.close();
               const dimensions = Object.values(report.dims).map(v => v.toFixed(1)).join(' × ');
               const info = dimensions + ' mm · ' + report.tris + ' tris · ' + report.edges.boundary + ' open edges' +
-                (match ? ' · Same shape as '+similar.name : '');
-              await update({ id:old?.id || crypto.randomUUID(), name:model.name, path:model.path, folder,size:model.size,modifiedMs:model.modifiedMs,hash, fingerprint,
-                tags:old?.tags || $('library-tags').value, favorite:old?.favorite || false,
+                (match ? ' · Same fingerprint as '+similar.name : near?' · Similar area and volume to '+near.name+' · review separately':'');
+              await update({ id:old?.id || crypto.randomUUID(), name:model.name, path:model.path, volCm3,areaCm2,folder,size:model.size,modifiedMs:model.modifiedMs,hash, fingerprint,
+                tags:old?.tags ?? $('library-tags').value, favorite:old?.favorite || false,
                 time:Date.now(), info, image:canvas.toDataURL('image/webp') },null,false);
               hashes.add(hash);
               indexed++;
@@ -208,7 +216,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               if (error.name === 'QuotaExceededError') throw error;
             }
           }
-          return indexed + ' indexed · ' + duplicates + ' duplicates · ' + matches + ' matching shapes · ' + failed + ' failed';
+          return indexed + ' indexed · ' + duplicates + ' duplicates · ' + matches + ' possible shape matches · ' + failed + ' failed';
         } finally {
           stage?.dispose();
           host.remove();

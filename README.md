@@ -165,7 +165,11 @@ For the 13 browser suites, build the frontend with `npm run build`, then start `
 
 ## What's next
 
-The [next 20 proposed enhancements](ROADMAP.md) start with reopening exports for verification, previewing slicer-specific bed placement, and reporting 3MF compatibility before saving. Later proposals cover project checkpoints, assembly constraints, joint calibration, multi-plate planning, and a restartable production queue. These are future plans.
+This development branch adds previews of the [20 roadmap items](ROADMAP.md). The [implementation and validation notes](IMPLEMENTATION.md) explain where to find each tool and which checks still need real slicer files or physical prints. These changes are separate from the published 0.2.1 release.
+
+Try **Print → Plate layout** with a calibration cube. Set the bed shape and origin, check the margin, then pack the selection. The plate ZIP contains numbered 3MFs in slicer coordinates and an inventory. For a vendor 3MF, use **3MF compatibility → Save original 3MF without edits** to retain the source package. Standard export flattens components.
+
+Before experimenting with edits, use **Project checkpoints** to save a local version. Keep a separate `.swh` file for backup or transfer. Checkpoints, fit measurements, quotes and batch history stay in this installation's local storage.
 
 ## License
 

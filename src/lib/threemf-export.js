@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import { zipSync, unzipSync, strFromU8, strToU8 } from 'fflate';
 import { desktopEngine, runEngine } from './engine.js';
+import { parseThreeMF } from './threemf.js';
 import { eachMesh } from './build/meshops.js';
 
 const NS = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
@@ -252,6 +253,32 @@ export function packageOptions(objects, options = {}) {
 }
 
 export async function export3MF(objects, options = {}) {
-  if (!desktopEngine()) return build3MF(objects, options);
+  if (!desktopEngine()) {
+    const result=build3MF(objects,options);
+    if(typeof DOMParser!=='undefined'){
+      const reopened=parseThreeMF(result.bytes).object;
+      let part=0;
+      for(const obj of objects){
+        let cursor=0;
+        const g=reopened.children[part]?.geometry;
+        eachMesh(obj,mesh=>{
+          const {positions,indices}=meshArrays(mesh,options.mmPerUnit??1);
+          for(const id of indices){
+            const index=g?.index?g.index.getX(cursor):cursor;
+            for(let k=0;k<3;k++){
+              if(!g || g.attributes.position.getComponent(index,k)!==Math.fround(positions[id*3+k]))
+                throw Error('3MF geometry changed during export');
+            }
+            cursor++;
+          }
+        });
+        if(!cursor)continue;
+        if((g.index||g.attributes.position).count!==cursor)throw Error('3MF triangle count changed');
+        part++;
+      }
+      if(part!==reopened.children.length)throw Error('3MF part count changed');
+    }
+    return result;
+  }
   return runEngine('3mf',packageOptions(objects,options));
 }

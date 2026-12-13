@@ -17,7 +17,7 @@
 //
 // This is the write-side counterpart of the threemf.js loader.
 import * as THREE from 'three';
-import { zipSync, strToU8 } from 'fflate';
+import { zipSync, unzipSync, strFromU8, strToU8 } from 'fflate';
 import { desktopEngine, runEngine } from './engine.js';
 import { eachMesh } from './build/meshops.js';
 
@@ -104,11 +104,10 @@ function objectColor(object) {
   return found;
 }
 
-// Format a coordinate compactly (drop trailing zeros, cap decimals).
+// Rounding here can weld unrelated vertices across a narrow seam.
 function fmt(n) {
-  if (!Number.isFinite(n)) return '0';
-  const r = Math.round(n * 1e4) / 1e4;
-  return String(r);
+  if (!Number.isFinite(n)) throw Error('Invalid 3MF coordinate');
+  return String(n);
 }
 
 // Build the 3dmodel.model XML for a list of objects.
@@ -233,6 +232,8 @@ export function build3MF(objects, options = {}) {
     '3D/3dmodel.model': strToU8(xml),
   }, { level: 6 });
 
+  const model = unzipSync(zipped)['3D/3dmodel.model'];
+  if (!model || strFromU8(model) !== xml) throw Error('3MF package verification failed');
   return {
     bytes: zipped,
     objectCount,

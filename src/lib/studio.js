@@ -1,3 +1,5 @@
+import { installSlices } from './slices.js';
+import { installPlates } from './plates.js';
 import * as THREE from 'three';
 import { installLibrary } from './library.js';
 import './studio.css';
@@ -64,7 +66,10 @@ export function installStudio(context) {
     if (['ArrowLeft', 'ArrowRight'].includes(e.key)) resize($('sidebar').offsetWidth + (e.key === 'ArrowLeft' ? -12 : 12));
   };
   new ResizeObserver(() => viewer._onResize()).observe($('canvas-container'));
-  installPublishing(context, installWorkflows(context, run, reveal));
+  const tools = installWorkflows(context, run, reveal);
+  installPublishing(context, tools);
+  installPlates(context, tools);
+  installSlices(context, tools);
   installInspector(context);
   installLibrary(context, run);
   describe();

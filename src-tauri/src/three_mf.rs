@@ -349,6 +349,42 @@ impl Scene<'_> {
         Ok(())
     }
 }
+// Our writer emits one flat item per part. Exact indexed equality also
+// checks connectivity, winding, dimensions and signed volume.
+pub(super) fn verify(bytes: &[u8], meshes: &[Mesh]) -> Result<()> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+    let path = "3D/3dmodel.model";
+    let mut xml = Vec::new();
+    std::io::Read::read_to_end(&mut archive.by_name(path)?, &mut xml)?;
+    verify_doc(read_doc(&xml, path)?, meshes)
+}
+
+fn verify_doc(doc: Document, meshes: &[Mesh]) -> Result<()> {
+    if doc.unit != 1. || doc.build.len() != meshes.len() || doc.objects.len() != meshes.len() {
+        return Err("3MF verification failed: units or part count changed".into());
+    }
+    for (i, (item, source)) in doc.build.iter().zip(meshes).enumerate() {
+        let obj = doc.objects.get(&item.id).ok_or("Missing exported part")?;
+        if item.matrix != ID
+            || item.id as usize != i + 2
+            || !obj.refs.is_empty()
+            || obj.points != source.points
+            || obj
+                .faces
+                .iter()
+                .flat_map(|f| f.ids)
+                .ne(source.indices.iter().copied())
+        {
+            return Err(format!(
+                "3MF verification failed for part {}: geometry or connectivity changed",
+                i + 1
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn read(bytes: &[u8]) -> Result<Vec<u8>> {
     let data = unpack(bytes, false)?;
     let mut input = data.as_slice();
@@ -421,4 +457,37 @@ pub(super) fn read(bytes: &[u8]) -> Result<Vec<u8>> {
         return Err("No printable 3MF objects".into());
     }
     Ok(scene.out)
+}
+
+#[cfg(test)]
+mod verification {
+    use super::*;
+
+    #[test]
+    fn reject_rescale_and_split_edge() -> Result<()> {
+        let points = vec![[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]];
+        let meshes = [Mesh {
+            points,
+            indices: vec![0, 1, 2, 0, 2, 3],
+            paint: vec![None; 2],
+            name: String::new(),
+            color: None,
+        }];
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        three_mf(&meshes, &mut archive)?;
+        let bytes = archive.finish()?.into_inner();
+        verify(&bytes, &meshes)?;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+        let mut xml = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name("3D/3dmodel.model")?, &mut xml)?;
+        let mut doc = read_doc(&xml, "3D/3dmodel.model")?;
+        doc.unit = 10.;
+        assert!(verify_doc(doc, &meshes).is_err());
+        let mut doc = read_doc(&xml, "3D/3dmodel.model")?;
+        let part = doc.objects.get_mut(&2).unwrap();
+        part.points.push(part.points[0]);
+        part.faces[1].ids[0] = 4;
+        assert!(verify_doc(doc, &meshes).is_err());
+        Ok(())
+    }
 }

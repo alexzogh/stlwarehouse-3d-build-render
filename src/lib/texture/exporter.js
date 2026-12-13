@@ -109,6 +109,38 @@ export function objectToBinarySTL(object, mmPerUnit = 1) {
   return bytes;
 }
 export async function exportSTL(object, mmPerUnit = 1) {
-  if (!desktopEngine()) return objectToBinarySTL(object, mmPerUnit);
+  if (!desktopEngine()) {
+    const bytes = objectToBinarySTL(object, mmPerUnit);
+    verifySTL(bytes, object, mmPerUnit);
+    return bytes;
+  }
   return (await runEngine('stl', { objects:[object], scale:mmPerUnit })).bytes;
+}
+
+export function verifySTL(bytes, object, mm) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let count = 0;
+  object.updateWorldMatrix(true, true);
+  object.traverseVisible(mesh => {
+    if (!mesh.isMesh || mesh.userData.isEdgeOverlay) return;
+    const { index, attributes: {position} } = mesh.geometry;
+    if (!position) return;
+    const matrix = new Matrix4().makeScale(mm,mm,mm).multiply(mesh.matrixWorld);
+    const order = matrix.determinant() < 0 ? [0,2,1] : [0,1,2];
+    for (let i=0; i<(index || position).count; i+=3) {
+      let offset = 96 + 50 * count++;
+      for (const k of order) {
+        const id = index ? index.getX(i+k) : i+k;
+        const m = matrix.elements;
+        for (let axis=0; axis<3; axis++,offset+=4) {
+          const v = m[axis]*position.getX(id) + m[4+axis]*position.getY(id)
+            + m[8+axis]*position.getZ(id) + m[12+axis];
+          if (!Number.isFinite(Math.fround(v)) || Math.fround(v) !== view.getFloat32(offset,true))
+            throw Error('STL geometry changed during export');
+        }
+      }
+    }
+  });
+  if (view.getUint32(80,true) !== count || bytes.length !== 84+50*count)
+    throw Error('STL triangle count changed during export');
 }

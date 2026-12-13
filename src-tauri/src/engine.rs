@@ -268,7 +268,25 @@ fn stl(mesh: &Mesh) -> Result<Vec<u8>> {
         }
         out.extend_from_slice(&[0, 0]);
     }
+    verify_stl(mesh, &out)?;
     Ok(out)
+}
+
+fn verify_stl(mesh: &Mesh, bytes: &[u8]) -> Result<()> {
+    let count = mesh.indices.len() / 3;
+    if bytes.len() != 84 + 50 * count || bytes[80..84] != (count as u32).to_le_bytes() {
+        return Err("STL verification failed: triangle count changed".into());
+    }
+    for (id, raw) in mesh.indices.iter().zip(
+        bytes[84..]
+            .chunks_exact(50)
+            .flat_map(|face| face[12..48].chunks_exact(12)),
+    ) {
+        if mesh.points[*id as usize].map(|n| n as f32 as f64) != read_point(raw) {
+            return Err("STL verification failed: triangle coordinates changed".into());
+        }
+    }
+    Ok(())
 }
 
 fn inspect(mesh: &Mesh, angle: f64) -> Result<Vec<u8>> {
@@ -495,5 +513,9 @@ pub fn process(mut input: &[u8]) -> Result<Vec<u8>> {
         "inspect" if meshes.len() == 1 => return inspect(&meshes[0], request.angle.unwrap_or(45.)),
         _ => return solid::run(&request.operation, &meshes, &request.params),
     }
-    Ok(zip.finish()?.into_inner())
+    let bytes = zip.finish()?.into_inner();
+    if request.operation == "3mf" {
+        three_mf::verify(&bytes, &meshes)?;
+    }
+    Ok(bytes)
 }

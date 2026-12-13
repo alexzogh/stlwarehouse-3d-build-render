@@ -1,6 +1,6 @@
-import {unzipSync} from 'fflate';
-import {desktopEngine,runEngine} from './engine.js';
-import {invoke} from '@tauri-apps/api/core';
+import { unzipSync } from 'fflate';
+import { desktopEngine, runEngine } from './engine.js';
+import { invoke } from '@tauri-apps/api/core';
 import * as THREE from 'three';
 import { Viewer } from './viewer.js';
 import { listModelsInFolder, readModelBytes, pickFolder } from './tauri.js';
@@ -18,8 +18,20 @@ function database() {
   });
 }
 
-export function installLibrary({ viewer, projectBytes, restoreProject, sceneManager, activateSection, bedMmPerUnit, inTauri, loadModelFromPath }, run) {
-  const $ = id => document.getElementById(id);
+export function installLibrary(
+  {
+    viewer,
+    projectBytes,
+    restoreProject,
+    sceneManager,
+    activateSection,
+    bedMmPerUnit,
+    inTauri,
+    loadModelFromPath,
+  },
+  run,
+) {
+  const $ = (id) => document.getElementById(id);
   const search = $('library-search');
   const db = database();
   async function update(card, bytes, refresh = true) {
@@ -42,7 +54,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
   }
   async function list() {
     const cards = await read('cards');
-    cards.sort((a,b) => Number(b.favorite) - Number(a.favorite) || b.time - a.time);
+    cards.sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.time - a.time);
     const container = $('catalog-list');
     container.replaceChildren();
     for (const card of cards) {
@@ -52,84 +64,194 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
       const image = new Image();
       image.src = card.image;
       image.alt = '';
-      open.append(image, card.name, document.createElement('br'), card.info, document.createElement('br'), card.tags);
-      open.onclick = () => run(async () => {
-        if (card.path) {
-          await loadModelFromPath(card.path);
+      open.append(
+        image,
+        card.name,
+        document.createElement('br'),
+        card.info,
+        document.createElement('br'),
+        card.tags,
+      );
+      open.onclick = () =>
+        run(async () => {
+          if (card.path) {
+            await loadModelFromPath(card.path);
+            activateSection('build');
+            return;
+          }
+          const data = await read('projects', card.id);
+          await restoreProject(data, 'Open library scene');
           activateSection('build');
-          return;
-        }
-        const data = await read('projects', card.id);
-        await restoreProject(data, 'Open library scene');
-        activateSection('build');
-      });
+        });
       const star = document.createElement('button');
       star.className = 'btn';
       star.textContent = card.favorite ? 'Remove favorite' : 'Favorite';
       star.onclick = () => run(() => update({ ...card, favorite: !card.favorite }));
       container.append(open, star);
     }
-    if (!container.childElementCount) container.textContent = cards.length ? 'No matching projects' : 'Save a scene to browse it here.';
+    if (!container.childElementCount)
+      container.textContent = cards.length ? 'No matching projects' : 'Save a scene to browse it here.';
   }
-  $('catalog').onclick = () => run(async () => {
-    if (!viewer.getObjects().length) throw Error('Open a model first');
-    const bytes = await projectBytes();
-    const size = new THREE.Box3().setFromObject(viewer.model).getSize(new THREE.Vector3());
-    let triangles = 0;
-    viewer.model.traverse(m => { if (m.isMesh && !m.userData.isEdgeOverlay) triangles += triangleCount(m.geometry); });
-    const info = size.toArray().map(n => (n * bedMmPerUnit()).toFixed(1)).join(' × ') + ' mm · ' + triangles + ' tris';
-    const name = $('library-name').value.trim() || $('model-info').textContent;
-    const frame = await createImageBitmap(await viewer.captureFrame());
-    const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = Math.max(1, Math.round(320 * frame.height / frame.width));
-    canvas.getContext('2d').drawImage(frame, 0, 0, canvas.width, canvas.height);
-    frame.close();
-    search.value = '';
-    await update({ id: crypto.randomUUID(), name, tags: $('library-tags').value, favorite: false,
-      image: canvas.toDataURL('image/webp'), info, time: Date.now() }, bytes);
-    return 'Saved locally';
-  });
-  const archive=document.createElement('input');
-  archive.type='file';archive.accept='.zip,.3mf';archive.hidden=true;
-  const inspect=document.createElement('button');
-  inspect.className='btn';inspect.textContent='Inspect archive';
-  inspect.onclick=()=>archive.click();
-  const entries=document.createElement('pre');
-  entries.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
-  search.before(inspect,archive,entries);
-  archive.onchange=()=>run(async()=>{
-    const file=archive.files[0];
-    if(!file || file.size>256*1048576)throw Error('Choose an archive under 256 MiB');
-    const names=[];
-    unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:entry=>{
-      if(names.length<500 && !entry.name.endsWith('/'))names.push(entry.name+' · '+entry.originalSize+' bytes');
-      return false;
-    }});
-    entries.textContent=names.join('\n')+(names.length===500?'\nFirst 500 entries':'');
-  });
+  $('catalog').onclick = () =>
+    run(async () => {
+      if (!viewer.getObjects().length) throw Error('Open a model first');
+      const bytes = await projectBytes();
+      const size = new THREE.Box3().setFromObject(viewer.model).getSize(new THREE.Vector3());
+      let triangles = 0;
+      viewer.model.traverse((m) => {
+        if (m.isMesh && !m.userData.isEdgeOverlay) triangles += triangleCount(m.geometry);
+      });
+      const info =
+        size
+          .toArray()
+          .map((n) => (n * bedMmPerUnit()).toFixed(1))
+          .join(' × ') +
+        ' mm · ' +
+        triangles +
+        ' tris';
+      const name = $('library-name').value.trim() || $('model-info').textContent;
+      const frame = await createImageBitmap(await viewer.captureFrame());
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = Math.max(1, Math.round((320 * frame.height) / frame.width));
+      canvas.getContext('2d').drawImage(frame, 0, 0, canvas.width, canvas.height);
+      frame.close();
+      search.value = '';
+      await update(
+        {
+          id: crypto.randomUUID(),
+          name,
+          tags: $('library-tags').value,
+          favorite: false,
+          image: canvas.toDataURL('image/webp'),
+          info,
+          time: Date.now(),
+        },
+        bytes,
+      );
+      return 'Saved locally';
+    });
+  const archive = document.createElement('input');
+  archive.type = 'file';
+  archive.accept = '.zip,.3mf';
+  archive.hidden = true;
+  const inspect = document.createElement('button');
+  inspect.className = 'btn';
+  inspect.textContent = 'Inspect archive';
+  inspect.onclick = () => archive.click();
+  const entries = document.createElement('pre');
+  entries.style.cssText = 'max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+  search.before(inspect, archive, entries);
+  archive.onchange = () =>
+    run(async () => {
+      const file = archive.files[0];
+      if (!file || file.size > 256 * 1048576) throw Error('Choose an archive under 256 MiB');
+      const names = [];
+      unzipSync(new Uint8Array(await file.arrayBuffer()), {
+        filter: (entry) => {
+          if (names.length < 500 && !entry.name.endsWith('/'))
+            names.push(entry.name + ' · ' + entry.originalSize + ' bytes');
+          return false;
+        },
+      });
+      entries.textContent = names.join('\n') + (names.length === 500 ? '\nFirst 500 entries' : '');
+    });
   if (inTauri) {
+    if (desktopEngine()) {
+      const browser = document.createElement('details');
+      browser.className = 'studio-tools';
+      browser.innerHTML = `<summary>Large library browser</summary>
+       <button class="btn">Scan folder and subfolders</button>
+       <input type="search" placeholder="Filter model paths" aria-label="Filter model paths">
+       <output></output><div></div>
+       <button class="btn" disabled>Previous</button><button class="btn" disabled>Next</button>`;
+      search.before(browser);
+      const [scanTree, prev, next] = browser.querySelectorAll('button');
+      const field = browser.querySelector('input'),
+        status = browser.querySelector('output'),
+        list = browser.querySelector('div');
+      let offset = 0,
+        requestId = 0,
+        timeout;
+      async function showPage() {
+        const n = ++requestId;
+        const result = await invoke('catalog_page', { query: field.value, offset });
+        if (n !== requestId) return;
+        status.textContent =
+          result.total + ' matching of ' + result.indexed + ' files · ' + result.skipped + ' read errors';
+        prev.disabled = !offset;
+        next.disabled = offset + result.rows.length >= result.total;
+        list.replaceChildren();
+        for (const row of result.rows) {
+          const button = document.createElement('button');
+          button.className = 'library-card';
+          button.title = row.path;
+          button.textContent =
+            row.path.split(/[\\\\/]/).at(-1) + ' · ' + (row.size / 1048576).toFixed(2) + ' MiB';
+          button.onclick = () =>
+            run(async () => {
+              await loadModelFromPath(row.path);
+              activateSection('build');
+            });
+          list.append(button);
+        }
+      }
+      scanTree.onclick = () =>
+        run(async () => {
+          const folder = await pickFolder();
+          if (!folder) return;
+          scanTree.disabled = true;
+          status.textContent = 'Reading model paths. The index stays in memory for this session.';
+          try {
+            await invoke('catalog_scan', { folder });
+            offset = 0;
+            await showPage();
+          } catch (e) {
+            status.textContent = String(e);
+          } finally {
+            scanTree.disabled = false;
+          }
+        });
+      field.oninput = () => {
+        clearTimeout(timeout);
+        offset = 0;
+        timeout = setTimeout(() => run(showPage), 200);
+      };
+      prev.onclick = () => {
+        offset = Math.max(0, offset - 60);
+        run(showPage);
+      };
+      next.onclick = () => {
+        offset += 60;
+        run(showPage);
+      };
+    }
     const scan = document.createElement('button');
     scan.className = 'btn';
     scan.textContent = 'Index a model folder';
     search.before(scan);
     let scanning = false;
     let watched, timer;
-    const monitor=document.createElement('button');
-    monitor.className='btn';monitor.textContent='Watch last indexed folder';
+    const monitor = document.createElement('button');
+    monitor.className = 'btn';
+    monitor.textContent = 'Watch last indexed folder';
     search.before(monitor);
-    monitor.onclick=()=>run(async()=>{
-      if(timer){
-        clearInterval(timer);timer=null;
-        monitor.textContent='Watch last indexed folder';
-        return 'Folder watch stopped';
-      }
-      if(!watched)throw Error('Index a folder first');
-      timer=setInterval(()=>{if(!scanning)scanFolder(watched);},60000);
-      monitor.textContent='Stop watching folder';
-      return 'Checking this folder every minute while Studio is open';
-    });
-    scan.onclick=()=>scanFolder();
+    monitor.onclick = () =>
+      run(async () => {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+          monitor.textContent = 'Watch last indexed folder';
+          return 'Folder watch stopped';
+        }
+        if (!watched) throw Error('Index a folder first');
+        timer = setInterval(() => {
+          if (!scanning) scanFolder(watched);
+        }, 60000);
+        monitor.textContent = 'Stop watching folder';
+        return 'Checking this folder every minute while Studio is open';
+      });
+    scan.onclick = () => scanFolder();
     function scanFolder(refreshFolder) {
       if (scanning) {
         scanning = false;
@@ -137,23 +259,27 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
         return;
       }
       run(async () => {
-        const folder = refreshFolder || await pickFolder();
+        const folder = refreshFolder || (await pickFolder());
         if (!folder || scanning) return;
-        watched=folder;
+        watched = folder;
         const models = await listModelsInFolder(folder);
         const cards = await read('cards');
-        const candidates=cards.filter(c=>c.volCm3>0 && c.areaCm2>0);
-        const shapes = new Map(cards.filter(c=>c.fingerprint).map(c=>[c.fingerprint,c]));
-        let matches=0;
-        const hashes = new Set(cards.map(c => c.hash));
-        const existing = new Map(cards.map(c => [c.path, c]));
-        const paths=new Set(models.map(m=>m.path));
-        const missing=new Map(cards.filter(c=>c.folder===folder && !paths.has(c.path)).map(c=>[c.hash,c]));
+        const candidates = cards.filter((c) => c.volCm3 > 0 && c.areaCm2 > 0);
+        const shapes = new Map(cards.filter((c) => c.fingerprint).map((c) => [c.fingerprint, c]));
+        let matches = 0;
+        const hashes = new Set(cards.map((c) => c.hash));
+        const existing = new Map(cards.map((c) => [c.path, c]));
+        const paths = new Set(models.map((m) => m.path));
+        const missing = new Map(
+          cards.filter((c) => c.folder === folder && !paths.has(c.path)).map((c) => [c.hash, c]),
+        );
         const host = document.createElement('div');
         host.style.cssText = 'position:fixed;left:-2000px;width:320px;height:240px';
         document.body.append(host);
         let stage;
-        let duplicates = 0, failed = 0, indexed = 0;
+        let duplicates = 0,
+          failed = 0,
+          indexed = 0;
         try {
           scanning = true;
           scan.textContent = 'Cancel indexing';
@@ -161,9 +287,9 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
           stage.init();
           stage.renderer.setAnimationLoop(null);
           stage.renderer.setPixelRatio(1);
-          stage.scene.add(new THREE.HemisphereLight(0xffffff,0x777799,2));
-          const light = new THREE.DirectionalLight(0xffffff,2);
-          light.position.set(4,6,3);
+          stage.scene.add(new THREE.HemisphereLight(0xffffff, 0x777799, 2));
+          const light = new THREE.DirectionalLight(0xffffff, 2);
+          light.position.set(4, 6, 3);
           stage.scene.add(light);
           stage.importScale = viewer.importScale;
           for (const model of models) {
@@ -171,44 +297,97 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
             $('studio-message').textContent = 'Indexing ' + model.name;
             try {
               const old = existing.get(model.path);
-              if(refreshFolder && old && old.size===model.size && old.modifiedMs===model.modifiedMs){indexed++;continue;}
-              const record = desktopEngine() ? new Uint8Array(await invoke('index_model',{path:model.path})) : null;
+              if (refreshFolder && old && old.size === model.size && old.modifiedMs === model.modifiedMs) {
+                indexed++;
+                continue;
+              }
+              const record = desktopEngine()
+                ? new Uint8Array(await invoke('index_model', { path: model.path }))
+                : null;
               const bytes = record ? record.subarray(32) : await readModelBytes(model.path);
-              const digest = record ? record.subarray(0,32) : await crypto.subtle.digest('SHA-256',bytes);
-              const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
-              if (old?.hash===hash && old.fingerprint && old.folder && old.areaCm2) {
-                if(old.modifiedMs!==model.modifiedMs)await update({...old,...model,folder},null,false);
-                indexed++;continue;
+              const digest = record ? record.subarray(0, 32) : await crypto.subtle.digest('SHA-256', bytes);
+              const hash = Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join(
+                '',
+              );
+              if (old?.hash === hash && old.fingerprint && old.folder && old.areaCm2) {
+                if (old.modifiedMs !== model.modifiedMs)
+                  await update({ ...old, ...model, folder }, null, false);
+                indexed++;
+                continue;
               }
-              if(!old && missing.has(hash)){
-                const prior=missing.get(hash);
-                await update({...prior,...model,folder,time:Date.now()},null,false);
-                missing.delete(hash);indexed++;continue;
+              if (!old && missing.has(hash)) {
+                const prior = missing.get(hash);
+                await update({ ...prior, ...model, folder, time: Date.now() }, null, false);
+                missing.delete(hash);
+                indexed++;
+                continue;
               }
-              if (hashes.has(hash) && !old) { duplicates++; continue; }
-              await stage.loadModel(record?bytes.slice().buffer:bytes.buffer,model.name);
-              const fingerprint=record ? new TextDecoder().decode((await runEngine('fingerprint',{objects:[stage.model]})).bytes) : null;
-              const similar=shapes.get(fingerprint);
-              const match=similar && similar.path!==model.path;
+              if (hashes.has(hash) && !old) {
+                duplicates++;
+                continue;
+              }
+              await stage.loadModel(record ? bytes.slice().buffer : bytes.buffer, model.name);
+              const fingerprint = record
+                ? new TextDecoder().decode((await runEngine('fingerprint', { objects: [stage.model] })).bytes)
+                : null;
+              const similar = shapes.get(fingerprint);
+              const match = similar && similar.path !== model.path;
               if (match) matches++;
-              if (fingerprint && !similar) shapes.set(fingerprint,model);
+              if (fingerprint && !similar) shapes.set(fingerprint, model);
               const report = await inspectObject(stage.model);
-              const {volCm3,areaCm2}=report;
-              const near=!match && candidates.find(c=>c.path!==model.path && Math.abs(c.volCm3-volCm3)<.01*volCm3 && Math.abs(c.areaCm2-areaCm2)<.02*areaCm2);
-              if(near)matches++;
-              candidates.push({...model,volCm3,areaCm2});
-              const image = await createImageBitmap(await stage.captureFrameSized(320,240));
+              const { volCm3, areaCm2 } = report;
+              const near =
+                !match &&
+                candidates.find(
+                  (c) =>
+                    c.path !== model.path &&
+                    Math.abs(c.volCm3 - volCm3) < 0.01 * volCm3 &&
+                    Math.abs(c.areaCm2 - areaCm2) < 0.02 * areaCm2,
+                );
+              if (near) matches++;
+              candidates.push({ ...model, volCm3, areaCm2 });
+              const image = await createImageBitmap(await stage.captureFrameSized(320, 240));
               const canvas = document.createElement('canvas');
               canvas.width = 320;
               canvas.height = 240;
-              canvas.getContext('2d').drawImage(image,0,0);
+              canvas.getContext('2d').drawImage(image, 0, 0);
               image.close();
-              const dimensions = Object.values(report.dims).map(v => v.toFixed(1)).join(' × ');
-              const info = dimensions + ' mm · ' + report.tris + ' tris · ' + report.edges.boundary + ' open edges' +
-                (match ? ' · Same fingerprint as '+similar.name : near?' · Similar area and volume to '+near.name+' · review separately':'');
-              await update({ id:old?.id || crypto.randomUUID(), name:model.name, path:model.path, volCm3,areaCm2,folder,size:model.size,modifiedMs:model.modifiedMs,hash, fingerprint,
-                tags:old?.tags ?? $('library-tags').value, favorite:old?.favorite || false,
-                time:Date.now(), info, image:canvas.toDataURL('image/webp') },null,false);
+              const dimensions = Object.values(report.dims)
+                .map((v) => v.toFixed(1))
+                .join(' × ');
+              const info =
+                dimensions +
+                ' mm · ' +
+                report.tris +
+                ' tris · ' +
+                report.edges.boundary +
+                ' open edges' +
+                (match
+                  ? ' · Same fingerprint as ' + similar.name
+                  : near
+                    ? ' · Similar area and volume to ' + near.name + ' · review separately'
+                    : '');
+              await update(
+                {
+                  id: old?.id || crypto.randomUUID(),
+                  name: model.name,
+                  path: model.path,
+                  volCm3,
+                  areaCm2,
+                  folder,
+                  size: model.size,
+                  modifiedMs: model.modifiedMs,
+                  hash,
+                  fingerprint,
+                  tags: old?.tags ?? $('library-tags').value,
+                  favorite: old?.favorite || false,
+                  time: Date.now(),
+                  info,
+                  image: canvas.toDataURL('image/webp'),
+                },
+                null,
+                false,
+              );
               hashes.add(hash);
               indexed++;
             } catch (error) {
@@ -216,7 +395,16 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               if (error.name === 'QuotaExceededError') throw error;
             }
           }
-          return indexed + ' indexed · ' + duplicates + ' duplicates · ' + matches + ' possible shape matches · ' + failed + ' failed';
+          return (
+            indexed +
+            ' indexed · ' +
+            duplicates +
+            ' duplicates · ' +
+            matches +
+            ' possible shape matches · ' +
+            failed +
+            ' failed'
+          );
         } finally {
           stage?.dispose();
           host.remove();
@@ -226,8 +414,10 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
           await list();
         }
       });
-    };
+    }
   }
   search.oninput = () => run(list);
-  document.addEventListener('workspace', e => { if (e.detail === 'library') run(list); });
+  document.addEventListener('workspace', (e) => {
+    if (e.detail === 'library') run(list);
+  });
 }

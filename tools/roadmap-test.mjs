@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { margin, pack } from '../src/lib/plates.js';
 import { parseMoves } from '../src/lib/slices.js';
-import { exportSTL, verifySTL } from '../src/lib/texture/exporter.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { exportSTL, verifySTL, geometryToBinarySTL } from '../src/lib/texture/exporter.js';
+const rawBox = new STLLoader().parse(geometryToBinarySTL(new T.BoxGeometry(20, 30, 40)).buffer);
+rawBox.computeBoundingBox();
+assert.deepEqual(rawBox.boundingBox.getSize(new T.Vector3()).toArray(), [20, 30, 40]);
 const cube = new T.Mesh(new T.BoxGeometry());
 const bytes = await exportSTL(cube, 10);
 assert.throws(() => verifySTL(bytes, cube, 1));
@@ -62,3 +66,48 @@ assert.equal(
   false,
 );
 console.log('Export, plate, slice, cavity, region, seam, surface and resume checks passed');
+
+import { firstContact } from '../src/lib/sweep.js';
+import { accuracy } from '../src/lib/slices.js';
+import { footprint } from '../src/lib/footprint.js';
+const moving = new T.BoxGeometry(0.4, 0.4, 0.4).translate(100, 0, 0);
+const fixed = moving.clone().rotateY(Math.PI / 36);
+const contact = await firstContact(moving, fixed, new T.Vector3(), new T.Vector3(0, 1, 0), 10, 0.01);
+assert.ok(contact.from > 4 && contact.to < 6, JSON.stringify(contact));
+const safe = await firstContact(
+  moving,
+  fixed.translate(0, 5, 0),
+  new T.Vector3(),
+  new T.Vector3(0, 1, 0),
+  -70,
+  0.01,
+);
+assert.equal(safe.state, 'clear');
+const narrow = { ...bed, bedD: 60 };
+const turned = pack([{ w: 40, d: 90, shape: [{ x: 0, z: 0, w: 40, d: 90 }], id: 'r' }], narrow, 0);
+assert.equal(turned[0].turns, 1);
+const L = new T.Mesh(
+  mergeGeometries([
+    new T.BoxGeometry(20, 2, 80).translate(10, 1, 40),
+    new T.BoxGeometry(80, 2, 20).translate(40, 1, 10),
+  ]),
+);
+const shape = footprint(L, new T.Box3().setFromObject(L), 1);
+assert.ok(shape.length >= 2);
+const pieces = pack(
+  [
+    { id: 'a', w: 80, d: 80, shape },
+    { id: 'b', w: 50, d: 50 },
+  ],
+  bed,
+  1,
+);
+assert.equal(pieces[1].plate, 1);
+assert.equal(accuracy([]), null);
+assert.deepEqual(
+  accuracy([
+    { cost: 12, actual: 10 },
+    { cost: 8, actual: 10 },
+  ]),
+  { count: 2, mae: 2, bias: 0, mape: 20 },
+);

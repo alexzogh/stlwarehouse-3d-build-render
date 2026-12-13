@@ -1,3 +1,4 @@
+import { firstContact } from './sweep.js';
 import * as T from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { $, value, translateWorld } from './plates.js';
@@ -216,8 +217,18 @@ export function installEngineering(context, { section, action, selected }) {
       fixed = new T.Box3().setFromObject(b, true);
     const results = [],
       steps = Math.ceil(Math.abs(angle) / 10);
-    for (let i = 0; i <= steps; i++) {
-      const deg = steps ? (i * angle) / steps : 0;
+    const samples = Array.from({ length: steps + 1 }, (_, i) => (steps ? (i * angle) / steps : 0));
+    if (steps) {
+      const reference = materialize(b);
+      const hit = await firstContact(base, reference, pivot, dir, angle, 0.01 / mm);
+      reference.dispose();
+      if (hit.state === 'clear') results.push('No surface crossing within 0.01 mm tolerance');
+      else {
+        results.push('First ' + hit.state + ' · ' + hit.from.toFixed(4) + '° to ' + hit.to.toFixed(4) + '°');
+        samples.push((hit.from + hit.to) / 2, hit.to);
+      }
+    }
+    for (const deg of samples) {
       const probe = new T.Mesh(base);
       probe.quaternion.setFromAxisAngle(dir, (deg * Math.PI) / 180);
       probe.position.copy(pivot).sub(pivot.clone().applyQuaternion(probe.quaternion));
@@ -245,6 +256,6 @@ export function installEngineering(context, { section, action, selected }) {
     }
     base.dispose();
     if (worst && viewer.selected === a) viewer.scene.add(collisions);
-    return 'Sampled overlap · worst intersection in red\n' + results.join('\n');
+    return 'Continuous surface check · largest sampled overlap in red\n' + results.join('\n');
   });
 }

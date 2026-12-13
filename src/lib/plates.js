@@ -1,3 +1,4 @@
+import { footprint, orient, rectangles, separated } from './footprint.js';
 import * as T from 'three';
 import { zipSync, strToU8 } from 'fflate';
 import { export3MF } from './threemf-export.js';
@@ -15,21 +16,14 @@ export function pack(items, bed, gap, locks = []) {
   const placed = [];
   function fits(p) {
     return (
-      margin(p, bed) >= -1e-6 &&
-      placed.every(
-        (q) =>
-          q.plate !== p.plate ||
-          (p.material === q.material &&
-            (p.x >= q.x + q.w + gap ||
-              q.x >= p.x + p.w + gap ||
-              p.z >= q.z + q.d + gap ||
-              q.z >= p.z + p.d + gap)),
-      )
+      rectangles(p).every((r) => margin(r, bed) >= -1e-6) &&
+      placed.every((q) => p.plate !== q.plate || (p.material === q.material && separated(p, q, gap)))
     );
   }
   const remaining = new Map(items.map((i) => [i.id, i]));
-  for (const { id, x, z, plate } of locks) {
-    const p = { ...remaining.get(id), x, z, plate };
+  for (const { id, x, z, plate, turns = 0 } of locks) {
+    if (!remaining.has(id)) throw Error('Locked layout conflicts with inventory');
+    const p = { ...orient(remaining.get(id), turns), x, z, plate };
     if (!remaining.delete(id) || !fits(p)) throw Error('Locked layout conflicts with inventory or bed');
     placed.push(p);
   }
@@ -40,15 +34,32 @@ export function pack(items, bed, gap, locks = []) {
       const neighbours = placed.filter((q) => q.plate === plate);
       if (neighbours.some((q) => q.material !== item.material)) continue;
       if (bed.zone) neighbours.push(bed.zone);
-      const xs = [0, ...neighbours.map((q) => q.x + q.w + gap), (bed.bedW - item.w) / 2, bed.bedW - item.w];
-      const zs = [0, ...neighbours.map((q) => q.z + q.d + gap), (bed.bedD - item.d) / 2, bed.bedD - item.d];
-      for (const z of zs) {
-        for (const x of xs) {
-          const p = { ...item, x, z, plate };
-          if (fits(p)) {
-            next = p;
-            break;
+      const edges = neighbours.flatMap(rectangles);
+      for (const turns of item.shape ? [0, 1, 2, 3] : [0]) {
+        const pose = orient(item, turns);
+        const xs = new Set([
+          0,
+          ...edges.map((q) => q.x + q.w + gap),
+          (bed.bedW - pose.w) / 2,
+          bed.bedW - pose.w,
+        ]);
+        const zs = new Set([
+          0,
+          ...edges.map((q) => q.z + q.d + gap),
+          (bed.bedD - pose.d) / 2,
+          bed.bedD - pose.d,
+        ]);
+        for (const z of zs) {
+          if (z < 0 || z + pose.d > bed.bedD + 1e-6) continue;
+          for (const x of xs) {
+            if (x < 0 || x + pose.w > bed.bedW + 1e-6) continue;
+            const p = { ...pose, x, z, plate };
+            if (fits(p)) {
+              next = p;
+              break;
+            }
           }
+          if (next) break;
         }
         if (next) break;
       }
@@ -111,6 +122,7 @@ export function installPlates(context, { section, action, selected }) {
       return {
         o,
         id: o.uuid,
+        shape: $('plate-contour').checked ? footprint(o, b, mm) : null,
         name: o.name,
         w: size.x,
         d: size.z,
@@ -145,9 +157,9 @@ export function installPlates(context, { section, action, selected }) {
     };
     if (bed.zone) rect(bed.zone, '#ff5964');
     const lines = items.map((p) => {
-      const m = margin(p, bed);
+      const m = Math.min(...rectangles(p).map((r) => margin(r, bed)));
       const ok = m >= -1e-6 && Math.abs(p.y) < 0.01 && p.y + p.h <= bed.bedH + 0.001;
-      rect(p, ok ? '#46dcc4aa' : '#ffac50aa');
+      for (const r of rectangles(p)) rect(r, ok ? '#46dcc4aa' : '#ffac50aa');
       return (
         p.name +
         ' · ' +
@@ -186,6 +198,7 @@ export function installPlates(context, { section, action, selected }) {
   panel.insertAdjacentHTML(
     'beforeend',
     `
+    <label>Contour and quarter turns<input type="checkbox" id="plate-contour"></label>
     <label>Copies per part<input id="plate-qty" type="number" min="1" max="100" value="1"></label>
     <label>Gap (mm)<input id="plate-gap" type="number" min="0" step="any" value="3"></label>
     <label>Plate<select id="plate-page"></select></label>
@@ -251,13 +264,13 @@ export function installPlates(context, { section, action, selected }) {
         part.matrixAutoUpdate = false;
         part.matrix.copy(p.o.matrixWorld);
         clone.add(part);
+        clone.rotation.y = (p.turns * Math.PI) / 2;
+        clone.updateMatrixWorld(true);
+        const min = new T.Box3().setFromObject(clone, true).min;
         clone.position
-          .set(
-            p.x - p.fromX + (bed.center ? 0 : bed.bedW / 2),
-            -p.y,
-            p.z - p.fromZ + (bed.center ? 0 : bed.bedD / 2),
-          )
-          .divideScalar(mm);
+          .set(p.x - (bed.center ? bed.bedW / 2 : 0), 0, p.z - (bed.center ? bed.bedD / 2 : 0))
+          .divideScalar(mm)
+          .sub(min);
         // Plate packages use slicer XY with Z up. Keep the editor Y-up.
         const upright = new T.Group();
         upright.matrixAutoUpdate = false;
@@ -272,7 +285,15 @@ export function installPlates(context, { section, action, selected }) {
       if (output.objectCount !== objects.length) throw Error('Plate inventory mismatch');
       const file = 'plate-' + option.value.padStart(3, '0') + '.3mf';
       files[file] = output.bytes;
-      manifest.push(...group.map(({ name, id, material }) => ({ file, name, id, material })));
+      manifest.push(
+        ...group.map(({ name, id, material, turns }) => ({
+          file,
+          name,
+          id,
+          material,
+          rotationDegrees: turns * 90,
+        })),
+      );
     }
     if (new Set(manifest.map((p) => p.id)).size !== copies.length) throw Error('Missing plate items');
     files['inventory.json'] = strToU8(JSON.stringify(manifest, null, 2));

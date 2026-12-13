@@ -1,4 +1,5 @@
 mod batch;
+mod catalog;
 mod engine;
 mod presets;
 mod project;
@@ -170,6 +171,8 @@ pub fn run() {
             presets::delete_preset,
             presets::rename_preset,
             batch::list_models_in_folder,
+            catalog::catalog_scan,
+            catalog::catalog_page,
             batch::read_model_file,
             batch::read_model_bytes,
             batch::file_digest,

@@ -2763,7 +2763,9 @@ function shotSettings(force=false){
   if(!views.every(v=>['front','back','left','right','top','bottom','iso'].includes(v)))
     throw Error('Choose front, back, left, right, top, bottom or iso');
   if(!Number.isInteger(size)||size<256||size>4096||!/^[a-zA-Z0-9_-]*$/.test(prefix))throw Error('Check size and file prefix');
-  return {views,size,prefix:prefix?prefix+'-':''};
+  const height=Number($('shot-height').value)||size;
+  if(!Number.isInteger(height)||height<256||height>4096)throw Error('Choose a height between 256 and 4096');
+  return {views,size,height,prefix:prefix?prefix+'-':''};
 }
 for(const op of ['save','load'])$('shot-'+op).onclick=async()=>{
   try{
@@ -2779,6 +2781,7 @@ for(const op of ['save','load'])$('shot-'+op).onclick=async()=>{
       for(const [id,v] of template.video||[])$(id).value=v;
       if(template.actions)for(const opt of $('batch-actions').options)opt.selected=template.actions.includes(opt.value);
       $('shot-size').value=template.shots.size;
+      $('shot-height').value=template.shots.height===template.shots.size?'':template.shots.height??'';
       $('shot-views').value=template.shots.views.join(', ');
       $('shot-prefix').value=template.shots.prefix.slice(0,-1);
     }

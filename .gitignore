@@ -39,3 +39,4 @@ certificates/private/
 local-signing.json
 tauri.signing.local.json
 .env.signing*
+/.qualification-local/

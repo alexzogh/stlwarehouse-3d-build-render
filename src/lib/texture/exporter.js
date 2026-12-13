@@ -27,7 +27,7 @@ export function geometryToBinarySTL(geometry, matrix = null) {
 
   const ax = matrix ? matrix.elements[0] : 1, ay = matrix ? matrix.elements[1] : 0, az = matrix ? matrix.elements[2] : 0;
   const bx = matrix ? matrix.elements[4] : 0, by = matrix ? matrix.elements[5] : 1, bz = matrix ? matrix.elements[6] : 0;
-  const cx = matrix ? matrix.elements[8] : 0, cy = matrix ? matrix.elements[9] : 0, cz = matrix ? matrix.elements[10] : 0;
+  const cx = matrix ? matrix.elements[8] : 0, cy = matrix ? matrix.elements[9] : 0, cz = matrix ? matrix.elements[10] : 1;
   const tx = matrix ? matrix.elements[12] : 0, ty = matrix ? matrix.elements[13] : 0, tz = matrix ? matrix.elements[14] : 0;
 
   const transform = (x, y, z, out) => {

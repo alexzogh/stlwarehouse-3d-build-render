@@ -1,7 +1,7 @@
 {
   "name": "stlwarehouse-build-render-frontend",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "test": "node tools/run-unit-tests.mjs",

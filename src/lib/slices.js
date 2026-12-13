@@ -3,6 +3,20 @@ import { eachMesh } from './build/meshops.js';
 import { $, value, profile, margin } from './plates.js';
 
 // Text-only inspector. Never forward commands to a device.
+export function accuracy(history) {
+  const valid = history.filter(
+    (h) => Number.isFinite(h.cost) && Number.isFinite(h.actual) && h.cost > 0 && h.actual > 0,
+  );
+  if (!valid.length) return null;
+  const errors = valid.map((h) => h.cost - h.actual);
+  const mean = (f) => errors.reduce((total, e, i) => total + f(e, i), 0) / errors.length;
+  return {
+    count: valid.length,
+    bias: mean((e) => e),
+    mae: mean(Math.abs),
+    mape: 100 * mean((e, i) => Math.abs(e) / valid[i].actual),
+  };
+}
 export function parseMoves(text, bed) {
   const layers = new Map(),
     pos = { X: 0, Y: 0, Z: 0, E: 0 },
@@ -244,4 +258,19 @@ export function installSlices(context, { section, action }) {
   }
   action(panel, 'Estimate job', () => quote(false));
   action(panel, 'Record actual cost', () => quote(true));
+  action(panel, 'Check quote accuracy', () => {
+    const metrics = accuracy(
+      JSON.parse(localStorage.getItem('studio.actuals.' + $('profile-machine').value) || '[]'),
+    );
+    if (!metrics) return 'No measured jobs for this printer';
+    return (
+      metrics.count +
+      ' jobs · mean absolute error $' +
+      metrics.mae.toFixed(2) +
+      ' (' +
+      metrics.mape.toFixed(1) +
+      '%) · average estimate minus actual $' +
+      metrics.bias.toFixed(2)
+    );
+  });
 }

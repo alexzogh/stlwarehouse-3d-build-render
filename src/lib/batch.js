@@ -149,14 +149,15 @@ export async function runBatch(options) {
           const shots = options.shots;
           for (const view of shots?.views || ['render']) {
             if (signal?.aborted) break;
-            if (shots) frame(view);
+            if (shots) frame(view, shots.size/(shots.height||shots.size));
             const blob = shots
-              ? await viewer.captureFrameSized(shots.size, shots.size)
+              ? await viewer.captureFrameSized(shots.size, shots.height||shots.size)
               : await viewer.captureFrame();
             if (!blob) throw Error('Screenshot capture failed');
             const stem = model.name + '-' + (shots?.prefix || '') + view;
             await save(action, stem + '.png', new Uint8Array(await blob.arrayBuffer()));
             if (shots) {
+              frame(view);
               const thumb = await viewer.captureFrameSized(256, 256);
               await save(action, stem + '-thumb.png', new Uint8Array(await thumb.arrayBuffer()));
             }

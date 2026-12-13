@@ -18,7 +18,7 @@ pub struct ModelEntry {
 
 const MODEL_EXTENSIONS: &[&str] = &["stl", "obj", "glb", "3mf"];
 
-fn is_model_file(path: &std::path::Path) -> bool {
+pub(crate) fn is_model_file(path: &std::path::Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| MODEL_EXTENSIONS.contains(&e.to_lowercase().as_str()))

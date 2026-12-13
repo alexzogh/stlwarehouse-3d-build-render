@@ -146,6 +146,8 @@ export function captureScene(viewer) {
       // Per-object overrides (feature: scene tree). Captured so undo/redo and
       // color changes round-trip correctly.
       matColor: obj.userData ? obj.userData.matColor ?? null : null,
+      regions: obj.userData?.regions,
+      box: obj.userData?.box,
       printMaterial: obj.userData?.printMaterial,
       locked: !!(obj.userData && obj.userData.locked),
       meshes,
@@ -180,6 +182,8 @@ export function restoreScene(viewer, state) {
     else delete obj.userData.matColor;
     obj.userData.locked = !!snap.locked;
     obj.userData.printMaterial = snap.printMaterial;
+    obj.userData.regions = snap.regions;
+    obj.userData.box = snap.box;
 
     for (const m of snap.meshes) {
       const current = m.mesh.geometry;

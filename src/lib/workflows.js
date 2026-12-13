@@ -1,3 +1,4 @@
+import { seamReport } from './seams.js';
 import * as THREE from 'three';
 import { inspectObject } from './build/printability.js';
 import { planBedFitCuts } from './build/intelligent-cut.js';
@@ -184,10 +185,11 @@ export function installWorkflows(context, run, reveal) {
     <label>Plan<select id="plan"><option>Current orientation</option><option>Balanced</option><option>Fewest parts</option><option>Least overhang</option></select></label>
     <label>Cut order<select id="order"><option>xyz</option><option>yxz</option><option>zxy</option></select></label>
     <label>Hardware<select id="hardware"><option value="none">Plain</option><option value="dowel">4 mm pin</option><option value="magnet">6 × 3 mm magnet</option><option value="screw">3 mm screw</option></select></label>`);
+  const cutProfile=()=>({...icutBedSize(),pegAllowance:$('hardware').value==='dowel'?3:0});
   action(cuts, 'Compare plans', async () => {
-    const plans = await cutAlternatives(selected(), icutBedSize(), number('profile-angle'));
+    const plans = await cutAlternatives(selected(), cutProfile(), number('profile-angle'));
     return Object.entries(plans).map(([name,p]) => name + ': ' + p.parts + ' grid cells, ' +
-      p.seams + ' planes, ' + (100*p.risk).toFixed(1) + '% overhang before cutting').join('\n');
+      p.seams + ' planes, '+p.detail+' crossed faces, ≈ '+p.area.toFixed(1)+' mm² joint area, ' + (100*p.risk).toFixed(1) + '% overhang before cutting').join('\n');
   });
   action(cuts, 'Split to fit · keep original', async () => {
     const obj = selected();
@@ -198,13 +200,17 @@ export function installWorkflows(context, run, reveal) {
     const bed = icutBedSize();
     let target = obj;
     if ($('plan').value !== 'Current orientation') {
-      const choice = (await cutAlternatives(obj, bed, number('profile-angle')))[$('plan').value];
+      const choice = (await cutAlternatives(obj, cutProfile(), number('profile-angle')))[$('plan').value];
       target = new THREE.Mesh(materialize(obj).applyQuaternion(choice.rotation), new THREE.MeshStandardMaterial());
       if (choice.parts === 1) {
         variant(obj,[target],'Oriented');
         return 'Fits after rotation without a cut';
       }
     }
+    const check=materialize(target);
+    const blocked=seamReport(check,new THREE.Quaternion(),cutProfile()).blocked;
+    check.dispose();
+    if(blocked)throw Error('Seam crosses a protected face');
     const parts = await segment(target, bed, connector, $('order').value);
     variant(obj, parts, 'Segment');
     return parts.length + ' pieces. Check seams, connector clearance and fit before printing.';

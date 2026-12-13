@@ -1,4 +1,5 @@
 import { desktopEngine, runEngine } from './engine.js';
+import { notePackage } from './compatibility.js';
 import * as THREE from 'three';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -513,10 +514,10 @@ export class Viewer {
       // the shared material in userData.origMaterial for "Original" mode.
       if (desktopEngine()) {
         const {bytes} = await runEngine('read-3mf',{files:{input:new Uint8Array(toArrayBuffer(data))}});
-        return {type,object:readNativeAssembly(bytes)};
+        return {type,object:notePackage(readNativeAssembly(bytes),new Uint8Array(toArrayBuffer(data)))};
       }
       const result = parseThreeMF(data);
-      return { type, object: result.object };
+      return { type, object: notePackage(result.object,new Uint8Array(toArrayBuffer(data))) };
     }
     throw new Error(`Unknown type ${type}`);
   }

@@ -2037,6 +2037,16 @@
                   <option value="retry">Retry failed models</option>
                 </select>
               </label>
+              <label class="field">Maximum input MiB<input type="number" id="batch-limit" min="1" max="2048" value="256"></label>
+              <details><summary>Product shot list</summary>
+                <label><input type="checkbox" id="shot-enabled"> Use for image batches</label>
+                <label class="field">Views<input id="shot-views" value="iso, front, right, top"></label>
+                <label class="field">Square pixels<input id="shot-size" type="number" min="256" max="4096" value="1200"></label>
+                <label class="field">File prefix<input id="shot-prefix" maxlength="30" value="studio"></label>
+                <label class="field">Template name<input id="shot-name" value="Catalog"></label>
+                <button id="shot-save" class="btn">Save with appearance</button>
+                <button id="shot-load" class="btn">Load template</button>
+              </details>
               <details><summary>Recent batches</summary><pre id="batch-history"></pre></details>
               <div id="batch-folder-info" class="model-info"></div>
               <div id="batch-progress" class="batch-progress hidden">

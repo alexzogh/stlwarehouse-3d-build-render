@@ -1,3 +1,4 @@
+import {unzipSync} from 'fflate';
 import {desktopEngine,runEngine} from './engine.js';
 import {invoke} from '@tauri-apps/api/core';
 import * as THREE from 'three';
@@ -89,27 +90,64 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
       image: canvas.toDataURL('image/webp'), info, time: Date.now() }, bytes);
     return 'Saved locally';
   });
+  const archive=document.createElement('input');
+  archive.type='file';archive.accept='.zip,.3mf';archive.hidden=true;
+  const inspect=document.createElement('button');
+  inspect.className='btn';inspect.textContent='Inspect archive';
+  inspect.onclick=()=>archive.click();
+  const entries=document.createElement('pre');
+  entries.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+  search.before(inspect,archive,entries);
+  archive.onchange=()=>run(async()=>{
+    const file=archive.files[0];
+    if(!file || file.size>256*1048576)throw Error('Choose an archive under 256 MiB');
+    const names=[];
+    unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:entry=>{
+      if(names.length<500 && !entry.name.endsWith('/'))names.push(entry.name+' · '+entry.originalSize+' bytes');
+      return false;
+    }});
+    entries.textContent=names.join('\n')+(names.length===500?'\nFirst 500 entries':'');
+  });
   if (inTauri) {
     const scan = document.createElement('button');
     scan.className = 'btn';
     scan.textContent = 'Index a model folder';
     search.before(scan);
     let scanning = false;
-    scan.onclick = () => {
+    let watched, timer;
+    const monitor=document.createElement('button');
+    monitor.className='btn';monitor.textContent='Watch last indexed folder';
+    search.before(monitor);
+    monitor.onclick=()=>run(async()=>{
+      if(timer){
+        clearInterval(timer);timer=null;
+        monitor.textContent='Watch last indexed folder';
+        return 'Folder watch stopped';
+      }
+      if(!watched)throw Error('Index a folder first');
+      timer=setInterval(()=>{if(!scanning)scanFolder(watched);},60000);
+      monitor.textContent='Stop watching folder';
+      return 'Checking this folder every minute while Studio is open';
+    });
+    scan.onclick=()=>scanFolder();
+    function scanFolder(refreshFolder) {
       if (scanning) {
         scanning = false;
         scan.disabled = true;
         return;
       }
       run(async () => {
-        const folder = await pickFolder();
-        if (!folder) return;
+        const folder = refreshFolder || await pickFolder();
+        if (!folder || scanning) return;
+        watched=folder;
         const models = await listModelsInFolder(folder);
         const cards = await read('cards');
         const shapes = new Map(cards.filter(c=>c.fingerprint).map(c=>[c.fingerprint,c]));
         let matches=0;
         const hashes = new Set(cards.map(c => c.hash));
         const existing = new Map(cards.map(c => [c.path, c]));
+        const paths=new Set(models.map(m=>m.path));
+        const missing=new Map(cards.filter(c=>c.folder===folder && !paths.has(c.path)).map(c=>[c.hash,c]));
         const host = document.createElement('div');
         host.style.cssText = 'position:fixed;left:-2000px;width:320px;height:240px';
         document.body.append(host);
@@ -132,11 +170,17 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
             $('studio-message').textContent = 'Indexing ' + model.name;
             try {
               const old = existing.get(model.path);
+              if(refreshFolder && old && old.size===model.size && old.modifiedMs===model.modifiedMs){indexed++;continue;}
               const record = desktopEngine() ? new Uint8Array(await invoke('index_model',{path:model.path})) : null;
               const bytes = record ? record.subarray(32) : await readModelBytes(model.path);
               const digest = record ? record.subarray(0,32) : await crypto.subtle.digest('SHA-256',bytes);
               const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
               if (old?.hash===hash && old.fingerprint) {indexed++; continue;}
+              if(!old && missing.has(hash)){
+                const prior=missing.get(hash);
+                await update({...prior,...model,folder,time:Date.now()},null,false);
+                missing.delete(hash);indexed++;continue;
+              }
               if (hashes.has(hash) && !old) { duplicates++; continue; }
               await stage.loadModel(record?bytes.slice().buffer:bytes.buffer,model.name);
               const fingerprint=record ? new TextDecoder().decode((await runEngine('fingerprint',{objects:[stage.model]})).bytes) : null;
@@ -154,7 +198,7 @@ export function installLibrary({ viewer, projectBytes, restoreProject, sceneMana
               const dimensions = Object.values(report.dims).map(v => v.toFixed(1)).join(' × ');
               const info = dimensions + ' mm · ' + report.tris + ' tris · ' + report.edges.boundary + ' open edges' +
                 (match ? ' · Same shape as '+similar.name : '');
-              await update({ id:old?.id || crypto.randomUUID(), name:model.name, path:model.path, hash, fingerprint,
+              await update({ id:old?.id || crypto.randomUUID(), name:model.name, path:model.path, folder,size:model.size,modifiedMs:model.modifiedMs,hash, fingerprint,
                 tags:old?.tags || $('library-tags').value, favorite:old?.favorite || false,
                 time:Date.now(), info, image:canvas.toDataURL('image/webp') },null,false);
               hashes.add(hash);

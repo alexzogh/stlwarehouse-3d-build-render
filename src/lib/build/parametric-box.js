@@ -143,7 +143,10 @@ export function createParametricBox(sceneManager, options = {}) {
   const lidMesh = lidGeo
     ? new THREE.Mesh(lidGeo, new THREE.MeshStandardMaterial({ color: 0x9fb4d8 }))
     : null;
+  const spec = { id: THREE.MathUtils.generateUUID(), width: W, depth: D, height: H, wall: t, clearance };
+  boxMesh.userData.box = spec;
   if (lidMesh) {
+    lidMesh.userData.box = {...spec, lid:true};
     lidMesh.castShadow = true;
     lidMesh.receiveShadow = true;
     // Place the lid beside the box (gap in +X), both on the bed.

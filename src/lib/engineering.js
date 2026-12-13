@@ -1,0 +1,150 @@
+import * as T from 'three';
+import {MeshBVH} from 'three-mesh-bvh';
+import { $,value,translateWorld } from './plates.js';
+import { materialize } from './operations.js';
+import { volumeAndCentroid } from './build/printability.js';
+import { booleanObjects } from './build/boolean.js';
+import { desktopEngine } from './engine.js';
+import { nativeMeshes,surface } from './native-mesh.js';
+
+// Classify voxel centers by ray parity. Empty cells connected to the padded
+// boundary have an escape path. Six neighbours avoid corner-only connections.
+export function cavities(g,resolution=64){
+  g.computeBoundingBox();
+  const box=g.boundingBox,size=box.getSize(new T.Vector3());
+  const step=Math.max(...size.toArray())/resolution;
+  if(!(step>0))throw Error('Empty geometry');
+  const [w,h,d]=size.toArray().map(n=>Math.ceil(n/step)+2);
+  const cells=new Uint8Array(w*h*d);
+  const bvh=new MeshBVH(g,{indirect:true}),ray=new T.Ray();
+  const point=(x,y,z)=>new T.Vector3(x-.5,y-.5,z-.5).multiplyScalar(step).add(box.min);
+  ray.direction.set(0,1,0);
+  for(let z=1;z<d-1;z++)for(let x=1;x<w-1;x++){
+    ray.origin.copy(point(x,0,z));ray.origin.x+=step*.0001;
+    const hits=bvh.raycast(ray,T.DoubleSide).map(r=>r.distance).sort((a,b)=>a-b)
+      .filter((t,i,arr)=>!i||t-arr[i-1]>step*1e-7);
+    if(hits.length%2)throw Error('Open or ambiguous surface. Repair before checking cavities.');
+    let i=0;
+    for(let y=1;y<h-1;y++){
+      while(i<hits.length && hits[i]<step*y)i++;
+      cells[x+w*(y+h*z)]=i%2;
+    }
+  }
+  const voids=[];
+  function flood(start){
+    const queue=[start];
+    cells[start]=2;
+    let low,high;
+    function visit(id){if(!cells[id]){cells[id]=2;queue.push(id);}}
+    for(let k=0;k<queue.length;k++){
+      const id=queue[k],x=id%w,y=Math.floor(id/w)%h,z=Math.floor(id/(w*h));
+      if(!low||y<low[1])low=[x,y,z];
+      if(!high||y>high[1])high=[x,y,z];
+      if(x)visit(id-1);
+      if(x<w-1)visit(id+1);
+      if(y)visit(id-w);
+      if(y<h-1)visit(id+w);
+      if(z)visit(id-w*h);
+      if(z<d-1)visit(id+w*h);
+    }
+    return {volume:queue.length*step**3,low:point(...low),high:point(...high)};
+  }
+  flood(0);
+  for(let i=0;i<cells.length;i++)if(!cells[i])voids.push(flood(i));
+  return {step,voids};
+}
+
+export function fitCoupon(diameter,gap,mm){
+  const outer=new T.Shape(),hole=new T.Path();
+  outer.absarc(0,0,6/mm,0,2*Math.PI,false);
+  hole.absarc(0,0,(diameter/2+gap)/mm,0,2*Math.PI,true);
+  outer.holes.push(hole);
+  const socket=new T.ExtrudeGeometry(outer,{depth:4/mm,bevelEnabled:false,curveSegments:32});
+  socket.rotateX(-Math.PI/2);
+  const pin=new T.CylinderGeometry(diameter/2/mm,diameter/2/mm,6/mm,64);
+  pin.translate(0,3/mm,12/mm);
+  return [socket,pin];
+}
+
+export function installEngineering(context,{section,action,selected}){
+  const {viewer,sceneManager,bedMmPerUnit,toRootLocal}=context;
+  const prep=section(['print'],'Fit calibration and cavities');
+  prep.insertAdjacentHTML('beforeend',`
+    <label>Joint<select id="fit-kind"><option value="4">4 mm pin</option><option value="6">6 mm magnet</option></select></label>
+    <label>Print direction<select id="fit-dir"><option>Vertical</option><option>Horizontal</option></select></label>
+    <label>Radial gap mm<select id="fit-gap"><option>0.10</option><option>0.15</option><option>0.20</option><option>0.25</option><option>0.30</option></select></label>`);
+  action(prep,'Generate five fit pairs',()=>{
+    const mm=bedMmPerUnit(),pairs=[];
+    viewer._ensureRoot().updateMatrixWorld(true);
+    for(const [i,opt] of [...$('fit-gap').options].entries()){
+      const geos=fitCoupon(value('fit-kind'),+opt.value,mm);
+      geos.forEach((geo,j)=>{
+        if($('fit-dir').value==='Horizontal'){
+          geo.rotateX(Math.PI/2);geo.computeBoundingBox();
+          geo.translate(0,-geo.boundingBox.min.y,j*12/mm);
+        }
+        geo.translate((i-2)*15/mm,0,0);
+        pairs.push([toRootLocal(new T.Mesh(geo,new T.MeshStandardMaterial())),(j?'Pin ':'Socket ')+opt.value+' mm']);
+      });
+    }
+    sceneManager.mutate(()=>pairs.forEach(([mesh,name],i)=>viewer.addObject(mesh,name,{normalize:false,select:!i})),'Fit coupons');
+    viewer.fitCamera();
+    return 'Left to right: 0.10 to 0.30 mm in 0.05 mm steps';
+  });
+  const key=()=> 'studio.fit.'+JSON.stringify(['profile-machine','profile-material','fit-dir','fit-kind'].map(id=>$(id).value));
+  for(const save of [true,false])action(prep,save?'Save and apply fit':'Recall fit',()=>{
+    if(save)localStorage.setItem(key(),$('fit-gap').value);
+    const gap=localStorage.getItem(key());
+    if(!gap)throw Error('No measured fit for this combination');
+    $('fit-gap').value=$('profile-clearance').value=gap;
+    $('hardware').value=value('fit-kind')===6?'magnet':'dowel';
+    return gap+' mm applied to segmentation';
+  });
+  action(prep,'Check for trapped volume',()=>{
+    const mm=bedMmPerUnit(),{step,voids}=cavities(materialize(selected()));
+    const site=p=>p.multiplyScalar(mm).toArray().map(n=>n.toFixed(1)).join(', ');
+    return voids.length+' sealed regions at '+(step*mm).toFixed(2)+' mm resolution. Smaller openings can be missed.\n'+
+      voids.slice(0,12).map((v,i)=>'#'+(i+1)+' ≈ '+(v.volume*mm**3/1000).toFixed(2)+' cm³ · drain near '+site(v.low)+' · vent near '+site(v.high)+' mm').join('\n');
+  });
+
+  const mate=section(['build'],'Assembly and interference');
+  mate.insertAdjacentHTML('beforeend',`
+    <label>Axis<select id="mate-axis"><option>y</option><option>x</option><option>z</option></select></label>
+    <label>Sweep °<input id="mate-angle" type="number" min="-360" max="360" value="90"></label>
+    <label>Pivot XYZ mm<input id="mate-pivot" value="0 0 0"></label>`);
+  function pair(){
+    const a=selected(),[b,...others]=[...viewer.selectedSet].filter(o=>o!==a);
+    if(!b||others.length)throw Error('Select the reference and Ctrl-select the moving part');
+    return {a,b,axis:$('mate-axis').value};
+  }
+  for(const plane of [true,false])action(mate,plane?'Mate bounding planes':'Align center axes',()=>{
+    const {a,b,axis}=pair();
+    const A=new T.Box3().setFromObject(a,true),B=new T.Box3().setFromObject(b,true);
+    const delta=plane?new T.Vector3():B.getCenter(new T.Vector3()).sub(A.getCenter(new T.Vector3()));
+    delta[axis]=plane?B.max[axis]-A.min[axis]:0;
+    sceneManager.mutate(()=>translateWorld(a,delta),'Align parts');
+  });
+  action(mate,'Measure hinge sweep',async()=>{
+    const {a,b,axis}=pair(),mm=bedMmPerUnit(),angle=value('mate-angle');
+    const xyz=$('mate-pivot').value.trim().split(/[ ,]+/).map(Number);
+    if(xyz.length!==3||!xyz.every(Number.isFinite))throw Error('Enter three pivot coordinates');
+    const pivot=new T.Vector3(...xyz).divideScalar(mm),dir=new T.Vector3();dir[axis]=1;
+    const base=materialize(a),fixed=new T.Box3().setFromObject(b,true);
+    const results=[],steps=Math.ceil(Math.abs(angle)/10);
+    for(let i=0;i<=steps;i++){
+      const deg=steps?i*angle/steps:0;
+      const probe=new T.Mesh(base);
+      probe.quaternion.setFromAxisAngle(dir,deg*Math.PI/180);
+      probe.position.copy(pivot).sub(pivot.clone().applyQuaternion(probe.quaternion));
+      let volume=0;
+      if(fixed.intersectsBox(new T.Box3().setFromObject(probe,true))){
+        try{
+          const geos=desktopEngine()?(await nativeMeshes('intersect',[probe,b],{})).parts.map(surface):[booleanObjects(probe,b,'intersect').geometry];
+          for(const geo of geos){volume+=Math.abs(volumeAndCentroid(geo).volume)*mm**3;geo.dispose();}
+        }catch(e){if(!/empty result|no overlap/i.test(String(e)))throw e;}
+      }
+      results.push(deg.toFixed(1)+'° · '+volume.toFixed(3)+' mm³');
+    }
+    return 'Sampled overlap\n'+results.join('\n');
+  });
+}

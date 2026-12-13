@@ -66,6 +66,20 @@ pub fn list_models_in_folder(folder: String) -> Result<Vec<ModelEntry>, String> 
     Ok(entries)
 }
 
+/// Stream large renders without bringing them into the webview.
+#[tauri::command]
+pub async fn file_digest(path: String) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+        let mut hash = Sha256::new();
+        std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
+        Ok(format!("{:x}", hash.finalize()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Return raw file bytes off the event loop.
 #[tauri::command]
 pub async fn read_model_bytes(path: String) -> Result<tauri::ipc::Response, String> {

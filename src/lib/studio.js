@@ -1,3 +1,7 @@
+import { installEngineering } from './engineering.js';
+import { installRegions } from './regions.js';
+import { installCompatibility } from './compatibility.js';
+import { installRevisions } from './revisions.js';
 import { installSlices } from './slices.js';
 import { installPlates } from './plates.js';
 import * as THREE from 'three';
@@ -70,6 +74,10 @@ export function installStudio(context) {
   installPublishing(context, tools);
   installPlates(context, tools);
   installSlices(context, tools);
+  installRevisions(context, tools);
+  installCompatibility(context, tools);
+  installRegions(context, tools);
+  installEngineering(context, tools);
   installInspector(context);
   installLibrary(context, run);
   describe();

@@ -1464,6 +1464,8 @@ $('btn-export-3mf').addEventListener('click', async () => {
   try {
     const objs = viewer.getObjects().filter(obj => obj.visible);
     if (!objs.length) return setStatus($('export-status'), 'Scene is empty', true);
+    const reports=objs.map(o=>o.userData.packageReport).filter(Boolean);
+    if(reports.length && !window.confirm(reports[0]+'\nContinue standard 3MF export?'))return;
     setStatus($('export-status'), 'Building 3MF…');
     const res = await export3MF(objs, { mmPerUnit: bedMmPerUnit(), colors: true });
     const saved = await saveBytes(res.bytes, 'scene.3mf');
@@ -2740,6 +2742,34 @@ $('btn-batch-folder').addEventListener('click', async () => {
   }
 });
 
+function shotSettings(force=false){
+  if(!force && !$('shot-enabled').checked)return null;
+  const views=[...new Set($('shot-views').value.trim().toLowerCase().split(/[, ]+/))];
+  const size=+$('shot-size').value;
+  const prefix=$('shot-prefix').value.trim();
+  if(!views.every(v=>['front','back','left','right','top','bottom','iso'].includes(v)))
+    throw Error('Choose front, back, left, right, top, bottom or iso');
+  if(!Number.isInteger(size)||size<256||size>4096||!/^[a-zA-Z0-9_-]*$/.test(prefix))throw Error('Check size and file prefix');
+  return {views,size,prefix:prefix?prefix+'-':''};
+}
+for(const op of ['save','load'])$('shot-'+op).onclick=async()=>{
+  try{
+    const key='studio.shots.'+$('shot-name').value.trim();
+    if(op==='save'){
+      localStorage.setItem(key,JSON.stringify({shots:shotSettings(true),appearance:capturePresetState('shots')}));
+    }else{
+      const template=JSON.parse(localStorage.getItem(key));
+      if(!template)throw Error('Unknown shot list');
+      await applyPresetState(template.appearance);
+      $('shot-size').value=template.shots.size;
+      $('shot-views').value=template.shots.views.join(', ');
+      $('shot-prefix').value=template.shots.prefix.slice(0,-1);
+    }
+    $('shot-enabled').checked=true;
+    setStatus($('batch-status'),op==='save'?'Shot list saved':'Shot list loaded');
+  }catch(e){setStatus($('batch-status'),e.message,true);}
+};
+
 function showBatchHistory() {
   $('batch-history').textContent = batchHistory().map(job => {
     const states = Object.values(job.items);
@@ -2778,13 +2808,14 @@ $('btn-batch-run').addEventListener('click', async () => {
     batchViewer.setMaterialProvider(batchMaterials.getProvider());
     await applyAppearance(batchViewer, batchMaterials, batchLights, batchBackground);
     const videoOptions = videoOptionsFromUI();
-    const job = prepareBatch(folder, await listModelsInFolder(folder), actions, $('batch-mode').value,
-      [capturePresetState('batch'), videoOptions, batchViewer.importScale]);
+    const shots=shotSettings();
+    const job = await prepareBatch(folder, await listModelsInFolder(folder), actions, $('batch-mode').value,
+      [capturePresetState('batch'), videoOptions, batchViewer.importScale,shots]);
     total = job.models.length;
     setStatus($('batch-status'), `Running batch on ${total} model(s)…`);
 
     await runBatch({
-      ...job, folder,
+      ...job, folder, shots, maxBytes: Math.max(1,Math.min(2048,+$('batch-limit').value||256))*1048576,
       actions,
       viewer: batchViewer,
       videoOptions,

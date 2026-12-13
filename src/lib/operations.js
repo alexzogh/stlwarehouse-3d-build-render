@@ -1,3 +1,4 @@
+import { seamReport } from './seams.js';
 import {desktopEngine} from './engine.js';
 import {nativeMeshes,surface} from './native-mesh.js';
 import * as THREE from 'three';
@@ -65,17 +66,17 @@ export async function cutAlternatives(source, profile, overhangDeg) {
       const rotation = new THREE.Quaternion().setFromUnitVectors(candidate.downNormal, down);
       rotation.premultiply(new THREE.Quaternion().setFromAxisAngle(down, yaw));
       probe.quaternion.copy(rotation);
-      const plan = planBedFitCuts(probe, profile);
-      const [x,y,z] = Object.values(plan.ratio).map(r => Math.max(1, Math.ceil(r - 1e-9)));
-      const parts = x*y*z;
-      const seams = x+y+z-3;
-      const risk = candidate.overhangFrac;
-      const score = Math.log2(parts) + seams * 0.15 + candidate.score * 2;
-      alternatives.push({rotation,parts,seams,risk,score});
+      const report=seamReport(geometry,rotation,profile);
+      if(report.blocked)continue;
+      const risk=candidate.overhangFrac;
+      const score=Math.log2(report.parts)+report.seams*.15+candidate.score*2+
+        Math.log1p(report.detail)*.05+report.seams/Math.max(1,report.area);
+      alternatives.push({rotation,...report,risk,score});
     }
   }
   probe.material.dispose();
   geometry.dispose();
+  if(!alternatives.length)throw Error('Every candidate crosses the protected region');
   function best(cost) {
     return alternatives.reduce((a,b) => cost(a) <= cost(b) ? a : b);
   }

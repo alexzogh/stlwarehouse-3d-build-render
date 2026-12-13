@@ -11,7 +11,7 @@ Run targeted regression tests after each group, then build the web bundle and ru
 
 ## Implementation and validation, December 2026
 
-The table describes the development branch. The [acceptance cases](ROADMAP.md) remain the release criteria. A tool can be useful while some of its cases are still open.
+The table describes version 0.3.0. The [acceptance cases](ROADMAP.md) remain the release criteria. A tool can be useful while some of its cases are still open.
 
 | # | Where to try it | Behavior and limits |
 | --- | --- | --- |

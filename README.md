@@ -2,15 +2,15 @@
 
 **From downloaded model to finished print.**
 
-[Windows x64 · Public release 0.2.1](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.2.1) · [Build from source](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION.md) · [AGPL-3.0](LICENSE)
+[Windows x64 · Public release 0.3.0](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.3.0) · [Build from source](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION-0.3.0.md) · [AGPL-3.0](LICENSE)
 
 STLWarehouse Studio is a free, open-source Windows application for people who print, customize, and share 3D models. Find a model in your collection, repair it, divide it into printable parts, and make matching product images without rebuilding the scene in another application. Open the finished parts in your slicer to set up the plate and generate printer instructions.
 
-> **Version note.** This page describes **STLWarehouse Studio 0.2.1**, the current public Windows release. Earlier 0.1.x releases were published as STLWarehouse 3D Build & Render and predate the five-workspace interface described below.
+> **Version note.** This page describes **STLWarehouse Studio 0.3.0**, the current public Windows release. Earlier 0.1.x releases were published as STLWarehouse 3D Build & Render and predate the five-workspace interface described below.
 
 [Get started](#get-started) · [Explore the tools](#five-workspaces-one-scene) · [Choose a file format](#which-file-should-i-save) · [Performance](#performance-on-a-million-triangle-model) · [Development](#how-the-desktop-app-works) · [Roadmap](#whats-next)
 
-This branch contains the 0.3.0 Windows candidate. Read its [qualification results and open print checks](QUALIFICATION-0.3.0.md) before using it for production. The public release link above still points to 0.2.1.
+Read the [0.3.0 qualification results and open print checks](QUALIFICATION-0.3.0.md) before using Studio for production.
 
 ## One model, two kinds of finish
 
@@ -21,13 +21,13 @@ This branch contains the 0.3.0 Windows candidate. Read its [qualification result
 
 Open any screenshot for a full-size view. [Download the same sample STL](https://github.com/alexzogh/stlwarehouse_studio/raw/refs/heads/main/public/models/suzanne.stl) to try it yourself.
 
-## What's new in 0.2.1
+## What's new in 0.3.0
 
-- **Keep the right size.** The desktop 3MF reader resolves nested components across files in the same archive. It applies units, translations, and mirrored transforms. The writer exports millimeters and shares triangle corners so a closed box reaches the slicer as one solid.
-- **Spend less time waiting on large models.** Rust handles solid operations, segmentation, mesh cleanup, simplification, wall sampling, and surface comparison. Unchanged geometry can reuse its compressed data on the next project save.
-- **Work through a folder of models.** The desktop library checks file contents and geometry for duplicates. Batch renders use a separate scene, track completed models, and support retry and resume.
-- **Export turntables with less intermediate storage.** Studio can stream frames to an installed FFmpeg encoder. The bundled WebAssembly encoder remains available when Studio cannot find a native executable.
-- **Upgrade on Windows.** The [automated Windows run](https://github.com/alexzogh/stlwarehouse_studio/actions/runs/48939419064) installed the published 0.1.1 MSI, upgraded it to 0.2.1, checked `.swh` registration, and tested removal of both MSI and NSIS installations.
+- **Check exports before saving.** Studio verifies STL and 3MF geometry, fixes a flattened Z axis in the STL writer and places numbered plates in slicer coordinates.
+- **Keep your editing history.** Save local checkpoints, compare revisions, replace source models and reuse named face regions for diagnostics, paint and relief.
+- **Prepare a print.** Pack parts across plates with contour and rotation options. Check hinge clearances, locate trapped cavities, generate fit coupons and inspect text G-code.
+- **Search and render at scale.** Browse large model folders, save multi-view shot lists and resume batches with input and output checksums.
+- **Upgrade on Windows.** The [Windows qualification run](https://github.com/alexzogh/stlwarehouse_studio/actions/runs/49153513265) tested an MSI upgrade from 0.1.1, project registration, MSI removal and NSIS installation and removal.
 
 ## Get started
 
@@ -163,11 +163,11 @@ npm run test:engine
 npm run test:desktop
 ```
 
-For the 13 browser suites, build the frontend with `npm run build`, then start `npm run preview -- --port 4174 --strictPort`. In another terminal at the repository root, run `node tools/run-browser-tests.mjs`. Keep the preview files unchanged during the run. See [reproduction instructions](QUALIFICATION.md#reproduce) for optional slicing, video, extended batch, and benchmark checks.
+For the 14 browser suites, build the frontend with `npm run build`, then start `npm run preview -- --port 4174 --strictPort`. In another terminal at the repository root, run `node tools/run-browser-tests.mjs`. Keep the preview files unchanged during the run. See [reproduction instructions](QUALIFICATION.md#reproduce) for optional slicing, video, extended batch, and benchmark checks.
 
 ## What's next
 
-This development branch adds previews of the [20 roadmap items](ROADMAP.md). The [implementation and validation notes](IMPLEMENTATION.md) explain where to find each tool and which checks still need real slicer files or physical prints. These changes are separate from the published 0.2.1 release.
+The [roadmap](ROADMAP.md) lists 20 enhancements. The [implementation notes](IMPLEMENTATION.md) explain where to find them in 0.3.0 and which checks still need real slicer files or physical prints.
 
 Try **Print → Plate layout** with a calibration cube. Set the bed shape and origin, check the margin, then pack the selection. The plate ZIP contains numbered 3MFs in slicer coordinates and an inventory. For a vendor 3MF, use **3MF compatibility → Save original 3MF without edits** to retain the source package. Standard export flattens components.
 

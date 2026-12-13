@@ -1,8 +1,8 @@
-# STLWarehouse Studio 0.3.0 | Windows candidate
+# STLWarehouse Studio 0.3.0 | Windows release
 
 December 13, 2026 · [Application revision e28f276](https://github.com/alexzogh/stlwarehouse_studio/commit/e28f276a76ed23285c01d7c20e18bf2f77e76692) · [Hosted Windows qualification](https://github.com/alexzogh/stlwarehouse_studio/actions/runs/49153513265)
 
-This is a development candidate. The public release remains 0.2.1. Physical fit, measured job cost and long-duration field performance are open. No project data, source models, signing secrets or local job records are included in the repository.
+[Download the Windows release](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.3.0). Physical fit, measured job cost and long-duration field performance are open. No project data, source models, signing secrets or local job records are included in the repository.
 
 ## Automated qualification
 

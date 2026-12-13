@@ -19,47 +19,49 @@ function triangle(p, i, t = new T.Triangle()) {
   t.c.fromBufferAttribute(p, 3 * i + 2);
   return t;
 }
-export function topology(g, angle = 45) {
-  const p = g.attributes.position;
-  if (p.count > 900000) throw Error('Region analysis is limited to 300,000 triangles');
-  const edges = new Map(),
-    adj = [],
-    normals = [],
-    keys = [];
-  const issues = { Open: new Set(), Nonmanifold: new Set(), Degenerate: new Set(), Overhang: new Set() };
-  const t = new T.Triangle();
-  for (let i = 0; i < p.count / 3; i++) {
-    triangle(p, i, t);
-    const n = t.getNormal(new T.Vector3());
-    normals.push(n);
-    adj.push([]);
-    if (!t.getArea()) issues.Degenerate.add(i);
-    if (n.y < -Math.cos((angle * Math.PI) / 180)) issues.Overhang.add(i);
-    const ids = [t.a, t.b, t.c].map((v) => v.toArray().join(','));
-    keys.push([...ids].sort().join('|'));
-    for (let k = 0; k < 3; k++) {
-      const a = ids[k],
-        b = ids[(k + 1) % 3],
-        key = a < b ? a + '|' + b : b + '|' + a;
-      if (!edges.has(key)) edges.set(key, []);
-      edges.get(key).push(i);
-    }
+// Transfer positions only. A dedicated worker owns the edge hash tables,
+// which are reclaimed at the end of each inspection.
+async function faceAnalysis(o, kind, angle, seed = -1) {
+  const meshes = [];
+  eachMesh(o, (m) => meshes.push(m));
+  if (meshes.length !== 1) throw Error('Choose a single mesh for face tools');
+  const mesh = meshes[0],
+    src = mesh.geometry,
+    p = src.attributes.position;
+  const count = (src.index || p).count;
+  if (count > 12000000) throw Error('Use a single mesh with up to four million triangles');
+  mesh.updateWorldMatrix(true, false);
+  const matrix = mesh.matrixWorld.clone();
+  const xyz = new Float32Array(count * 3),
+    v = new T.Vector3();
+  for (let i = 0; i < count; i++)
+    v.fromBufferAttribute(p, src.index ? src.index.getX(i) : i)
+      .applyMatrix4(matrix)
+      .toArray(xyz, 3 * i);
+  const worker = new Worker(new URL('./face-worker.js', import.meta.url), { type: 'module' });
+  try {
+    const { ids, keys } = await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => (data.error ? reject(Error(data.error)) : resolve(data));
+      worker.onerror = (e) => reject(Error(e.message));
+      worker.postMessage({ xyz, kind, angle, seed }, [xyz.buffer]);
+    });
+    mesh.updateWorldMatrix(true, false);
+    if (mesh.geometry !== src || !matrix.equals(mesh.matrixWorld))
+      throw Error('Model changed during inspection');
+    const positions = new Float32Array(ids.length * 9);
+    for (let i = 0; i < ids.length; i++)
+      for (let j = 0; j < 3; j++) {
+        const k = ids[i] * 3 + j;
+        v.fromBufferAttribute(p, src.index ? src.index.getX(k) : k)
+          .applyMatrix4(matrix)
+          .toArray(positions, 9 * i + 3 * j);
+      }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.BufferAttribute(positions, 3));
+    return { ids, keys, geometry };
+  } finally {
+    worker.terminate();
   }
-  for (const faces of edges.values()) {
-    const [a, b] = faces;
-    if (faces.length === 2) {
-      adj[a].push(b);
-      adj[b].push(a);
-    } else for (const i of faces) issues[faces.length === 1 ? 'Open' : 'Nonmanifold'].add(i);
-  }
-  return { issues, adj, normals, keys };
-}
-export function grow({ adj, normals }, seed, angle) {
-  if (!adj[seed]) throw Error('Choose a valid triangle number');
-  const faces = new Set([seed]);
-  const threshold = Math.cos((angle * Math.PI) / 180) - 1e-8;
-  for (const a of faces) for (const b of adj[a]) if (normals[a].dot(normals[b]) >= threshold) faces.add(b);
-  return faces;
 }
 
 export function transfer(source, target, tolerance, color) {
@@ -113,10 +115,14 @@ export function transfer(source, target, tolerance, color) {
 
 function subset(g, faces) {
   const p = g.attributes.position,
-    xyz = [];
-  for (const i of faces) xyz.push(...p.array.subarray(i * 9, i * 9 + 9));
+    xyz = new Float32Array((faces.size ?? faces.length) * 9);
+  let offset = 0;
+  for (const i of faces) {
+    xyz.set(p.array.subarray(i * 9, i * 9 + 9), offset);
+    offset += 9;
+  }
   const out = new T.BufferGeometry();
-  out.setAttribute('position', new T.Float32BufferAttribute(xyz, 3));
+  out.setAttribute('position', new T.BufferAttribute(xyz, 3));
   return out;
 }
 export function installRegions(context, { section, action, selected, variant }) {
@@ -129,7 +135,7 @@ export function installRegions(context, { section, action, selected, variant }) 
     <label>Region<input id="face-name" value="Detail" maxlength="64"></label>
     <label>Click faces<select id="region-brush"><option value="">Off</option><option>Seed</option><option>Include</option><option>Exclude</option></select></label>
     <label>Seed face (1-based)<input type="number" id="face-seed" min="1" value="1"></label>
-    <label>Grow across °<input type="number" id="face-angle" min="0" max="180" value="35"></label>
+    <label>Grow across Â°<input type="number" id="face-angle" min="0" max="180" value="35"></label>
     <label>Paint / new faces<input id="face-color" type="color" value="#ff713e"></label>`,
   );
   let overlay, prior;
@@ -143,8 +149,9 @@ export function installRegions(context, { section, action, selected, variant }) 
   document.addEventListener('studio-selection', clear);
   function highlight(g, faces, frame = true) {
     clear();
-    if (!faces.size) return;
-    const geo = subset(g, faces);
+    if (faces && !faces.size) return;
+    const geo = faces ? subset(g, faces) : g;
+    if (!geo.attributes.position.count) return;
     overlay = new T.Mesh(
       geo,
       new T.MeshBasicMaterial({
@@ -166,28 +173,28 @@ export function installRegions(context, { section, action, selected, variant }) 
     viewer.camera.position.copy(center).addScaledVector(dir, Math.max(radius * 3, viewer.camera.near * 4));
     viewer.controls.update();
   }
-  action(panel, 'Locate issue', () => {
-    const g = flat(selected()),
-      info = topology(g, value('profile-angle')),
+  action(panel, 'Locate issue', async () => {
+    const o = selected(),
       kind = $('face-kind').value;
-    const faces = info.issues[kind];
-    highlight(g, faces);
-    const keys = new Set([...faces].map((i) => info.keys[i]));
-    const same = prior?.kind === kind ? [...keys].filter((k) => prior.keys.has(k)).length : null;
-    const report =
-      faces.size +
-      ' affected faces' +
-      (same === null
-        ? ''
-        : ' · ' +
-          (prior.keys.size - same) +
-          ' resolved · ' +
-          same +
-          ' remaining · ' +
-          (keys.size - same) +
-          ' new');
+    const { ids, keys, geometry } = await faceAnalysis(o, kind, value('profile-angle'));
+    if (selected() !== o) throw Error('Selection changed during inspection');
+    highlight(geometry, null);
+    let report = ids.length + ' affected faces';
+    if (prior?.kind === kind) {
+      let same = 0;
+      const previous = new Set(prior.keys);
+      for (const key of keys) if (previous.delete(key)) same++;
+      report +=
+        ' · ' +
+        (prior.keys.length - same) +
+        ' resolved · ' +
+        same +
+        ' remaining · ' +
+        (keys.length - same) +
+        ' new';
+    }
     prior = { kind, keys };
-    if (faces.size) $('face-seed').value = faces.values().next().value + 1;
+    if (ids.length) $('face-seed').value = ids[0] + 1;
     return report;
   });
   action(panel, 'Clear highlights', clear);
@@ -204,14 +211,15 @@ export function installRegions(context, { section, action, selected, variant }) 
   }
   action(panel, 'Save connected region', async () => {
     const o = selected(),
-      g = flat(o),
-      faces = grow(topology(g), value('face-seed') - 1, value('face-angle'));
-    const record = { hash: await stamp(o), ids: [...faces] };
+      name = key();
+    const { ids, geometry } = await faceAnalysis(o, 'Region', value('face-angle'), value('face-seed') - 1);
+    const record = { hash: await stamp(o), ids: Array.from(ids) };
+    if (selected() !== o) throw Error('Selection changed during inspection');
     sceneManager.mutate(() => {
-      o.userData.regions = { ...o.userData.regions, [key()]: record };
+      o.userData.regions = { ...o.userData.regions, [name]: record };
     }, 'Save region');
-    highlight(g, faces);
-    return faces.size + ' faces stored. Use 180° to grow across the shell.';
+    highlight(geometry, null);
+    return ids.length + ' faces stored. Use 180° to grow across the shell.';
   });
   async function region(o) {
     const record = o.userData.regions?.[key()];
@@ -247,7 +255,7 @@ export function installRegions(context, { section, action, selected, variant }) 
           o.userData.regions = { ...o.userData.regions, [name]: record };
         }, 'Paint ' + mode);
         highlight(g, ids, false);
-        $('studio-message').textContent = ids.size + ' required faces · ' + excluded.size + ' forbidden';
+        $('studio-message').textContent = ids.size + ' required faces Â· ' + excluded.size + ' forbidden';
       })
       .catch((e) => ($('studio-message').textContent = e.message));
   });
@@ -283,9 +291,9 @@ export function installRegions(context, { section, action, selected, variant }) 
     highlight(g, thin);
     return (
       thin.size +
-      ' thin · ' +
+      ' thin Â· ' +
       unresolved +
-      ' unresolved · minimum ' +
+      ' unresolved Â· minimum ' +
       (isFinite(min) ? min.toFixed(3) + ' mm' : 'unknown')
     );
   });

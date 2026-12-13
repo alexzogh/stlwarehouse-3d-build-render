@@ -71,14 +71,31 @@ export function cavities(g, resolution = 64) {
 }
 
 export function fitCoupon(diameter, gap, mm) {
-  const outer = new T.Shape(),
-    hole = new T.Path();
-  outer.absarc(0, 0, 6 / mm, 0, 2 * Math.PI, false);
-  hole.absarc(0, 0, (diameter / 2 + gap) / mm, 0, 2 * Math.PI, true);
-  outer.holes.push(hole);
-  const socket = new T.ExtrudeGeometry(outer, { depth: 4 / mm, bevelEnabled: false, curveSegments: 32 });
-  socket.rotateX(-Math.PI / 2);
-  const pin = new T.CylinderGeometry(diameter / 2 / mm, diameter / 2 / mm, 6 / mm, 64);
+  const positions = [],
+    indices = [],
+    segments = 64;
+  // Reuse the first vertex pair at the seam. Sampling the endpoint twice
+  // leaves a floating-point gap that some slicers treat as an open edge.
+  const quad = (a, b, c, d) => indices.push(a, b, c, a, c, d);
+  for (let i = 0; i < segments; i++) {
+    const theta = (i * 2 * Math.PI) / segments;
+    for (const r of [6, diameter / 2 + gap]) {
+      for (const y of [0, 4]) positions.push((r * Math.cos(theta)) / mm, y / mm, (r * Math.sin(theta)) / mm);
+    }
+    const a = 4 * i,
+      b = 4 * ((i + 1) % segments);
+    quad(a, a + 1, b + 1, b);
+    quad(a + 2, b + 2, b + 3, a + 3);
+    quad(a + 1, a + 3, b + 3, b + 1);
+    quad(a, b, b + 2, a + 2);
+  }
+  const socket = new T.BufferGeometry();
+  socket.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  socket.setIndex(indices);
+  socket.computeVertexNormals();
+  const pin = new T.CylinderGeometry(diameter / 2 / mm, diameter / 2 / mm, 6 / mm, segments);
+  const p = pin.attributes.position;
+  for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 1e-12 / mm) p.setX(i, 0);
   pin.translate(0, 3 / mm, 12 / mm);
   return [socket, pin];
 }

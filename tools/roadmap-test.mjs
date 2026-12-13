@@ -32,7 +32,8 @@ assert.equal(path.outside, 1);
 assert.equal(path.layers.length, 1);
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cavities, fitCoupon } from '../src/lib/engineering.js';
-import { topology, grow, flat, transfer } from '../src/lib/regions.js';
+import { analyze } from '../src/lib/face-graph.js';
+import { flat, transfer } from '../src/lib/regions.js';
 import { seamReport } from '../src/lib/seams.js';
 import { intact } from '../src/lib/batch.js';
 const shell = mergeGeometries([new T.BoxGeometry(10, 10, 10), new T.BoxGeometry(6, 6, 6)]);
@@ -41,10 +42,15 @@ assert.equal(trapped.length, 1);
 assert.equal(trapped[0].volume, 216);
 assert.equal(cavities(cube.geometry, 24).voids.length, 0);
 const g = flat(cube);
-const topologyInfo = topology(g);
-assert.equal(topologyInfo.issues.Open.size, 0);
-assert.equal(grow(topologyInfo, 0, 45).size, 2);
-assert.equal(grow(topologyInfo, 0, 180).size, 12);
+const xyz = g.attributes.position.array;
+assert.equal(analyze(xyz, 'Open').ids.length, 0);
+assert.equal(analyze(xyz, 'Region', 45, 0).ids.length, 2);
+assert.equal(analyze(xyz, 'Region', 180, 0).ids.length, 12);
+assert.equal(analyze(xyz.slice(9), 'Open').ids.length, 3);
+assert.equal(
+  analyze(new T.SphereGeometry(45, 360, 300).toNonIndexed().attributes.position.array, 'Open').ids.length,
+  0,
+);
 const seam = seamReport(g, new T.Quaternion(), { ...bed, bedW: 0.6 });
 assert.equal(seam.parts, 2);
 assert.equal(seam.area, 1);
@@ -55,6 +61,11 @@ assert.equal(result.review, 0);
 assert.deepEqual(result.mesh.geometry.attributes.uv.array, g.attributes.uv.array);
 const [socket, pin] = fitCoupon(4, 0.2, 1);
 assert.ok(socket.attributes.position.count > 100 && pin.attributes.position.count > 100);
+for (const solid of [socket, pin]) {
+  const verts = solid.toNonIndexed().attributes.position.array;
+  assert.equal(analyze(verts, 'Open').ids.length, 0);
+  assert.equal(analyze(verts, 'Nonmanifold').ids.length, 0);
+}
 const proof = { input: 'in', outputs: [{ path: 'out', hash: 'out' }] };
 assert.ok(await intact(proof, 'in', async (p) => p));
 assert.equal(await intact(proof, 'changed', async (p) => p), false);

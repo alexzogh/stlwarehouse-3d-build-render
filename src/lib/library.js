@@ -1,3 +1,4 @@
+import {installBackup,reconcile} from './library-backup.js';
 import { unzipSync } from 'fflate';
 import { desktopEngine, runEngine } from './engine.js';
 import { invoke } from '@tauri-apps/api/core';
@@ -22,6 +23,7 @@ export function installLibrary(
   {
     viewer,
     projectBytes,
+    saveBytes,
     restoreProject,
     sceneManager,
     activateSection,
@@ -79,6 +81,7 @@ export function installLibrary(
             activateSection('build');
             return;
           }
+          if(card.hash)throw Error('Reconnect the external folder by SHA-256 first');
           const data = await read('projects', card.id);
           await restoreProject(data, 'Open library scene');
           activateSection('build');
@@ -92,6 +95,9 @@ export function installLibrary(
     if (!container.childElementCount)
       container.textContent = cards.length ? 'No matching projects' : 'Save a scene to browse it here.';
   }
+  let refreshQueries=()=>{};
+  installBackup({search,db,read,saveBytes,run,list,refreshQueries:()=>refreshQueries(),
+    choose:desktopEngine()?pickFolder:null,models:listModelsInFolder,digest:path=>invoke('file_digest',{path})});
   $('catalog').onclick = () =>
     run(async () => {
       if (!viewer.getObjects().length) throw Error('Open a model first');
@@ -156,63 +162,277 @@ export function installLibrary(
       });
       entries.textContent = names.join('\n') + (names.length === 500 ? '\nFirst 500 entries' : '');
     });
+  const refreshCards=list;
+  const refreshCard=update;
   if (inTauri) {
     if (desktopEngine()) {
       const browser = document.createElement('details');
       browser.className = 'studio-tools';
       browser.innerHTML = `<summary>Large library browser</summary>
-       <button class="btn">Scan folder and subfolders</button>
+       <button class="btn">Add folder and subfolders</button>
+       <select aria-label="Indexed folder"><option value="">All saved folders</option></select>
+       <button class="btn" disabled>Refresh folder</button>
+       <button class="btn" disabled>Forget folder</button>
+       <small>Local snapshots include file paths. Refresh after changing files. Offline files remain searchable.</small>
        <input type="search" placeholder="Filter model paths" aria-label="Filter model paths">
+       <select aria-label="Model format" data-format>
+        <option value="">All formats</option><option value="stl">STL</option>
+        <option value="zip">ZIP</option><option value="3mf">3MF</option><option value="obj">OBJ</option><option value="glb">GLB</option>
+       </select>
+       <label>Minimum MiB<input type="number" min="0" step="any" data-min></label>
+       <label>Maximum MiB<input type="number" min="0" step="any" data-max></label>
+       <select aria-label="Saved library searches" data-searches></select>
+       <button class="btn">Save search</button><button class="btn" disabled>Remove search</button>
        <output></output><div></div>
        <button class="btn" disabled>Previous</button><button class="btn" disabled>Next</button>`;
       search.before(browser);
-      const [scanTree, prev, next] = browser.querySelectorAll('button');
-      const field = browser.querySelector('input'),
+      const [scanTree, refresh, forget, saveSearch, removeSearch, prev, next] = browser.querySelectorAll('button');
+      const roots = browser.querySelector('select'),
+        field = browser.querySelector('input'),
         status = browser.querySelector('output'),
         list = browser.querySelector('div');
+      const format = browser.querySelector('[data-format]');
+      const minimum = browser.querySelector('[data-min]');
+      const maximum = browser.querySelector('[data-max]');
+      const searches = browser.querySelector('[data-searches]');
+      const searchKey = 'studio.library.queries.v1';
+      const saved = () => JSON.parse(localStorage.getItem(searchKey) || '[]');
+      const renderSearches = (selected = '') => {
+        searches.replaceChildren(new Option('Saved searches · all locations', ''));
+        for (const entry of saved()) searches.add(new Option(entry.name, entry.name));
+        searches.value = selected;
+        removeSearch.disabled = !searches.value;
+      };
+      refreshQueries=renderSearches;
+      renderSearches();
+      saveSearch.onclick = () => run(async () => {
+        const name = prompt('Name this search. It can be used in any indexed folder.')?.trim();
+        if (!name) return;
+        const entries = saved();
+        if (entries.some(e => e.name === name) && !confirm('Replace the saved search “' + name + '”?')) return;
+        const entry = { name, query: field.value, format: format.value, min: minimum.value, max: maximum.value };
+        localStorage.setItem(searchKey, JSON.stringify([...entries.filter(e => e.name !== name), entry]));
+        renderSearches(name);
+      });
+      removeSearch.onclick = () => run(async () => {
+        localStorage.setItem(searchKey, JSON.stringify(saved().filter(e => e.name !== searches.value)));
+        renderSearches();
+      });
+      searches.onchange = () => {
+        const entry = saved().find(e => e.name === searches.value);
+        field.value = entry?.query ?? '';
+        format.value = entry?.format ?? '';
+        minimum.value = entry?.min ?? '';
+        maximum.value = entry?.max ?? '';
+        removeSearch.disabled = !entry;
+        offset = 0;
+        run(showPage);
+      };
+      const watch = document.createElement('button'), preview = document.createElement('button');
+      watch.className = preview.className = 'btn';
+      watch.textContent = 'Watch selected folder';
+      preview.textContent = 'Index ZIPs and build previews on page';
+      browser.append(watch,preview);
+      const resetSimilar=document.createElement('button');
+      resetSimilar.className='btn';
+      resetSimilar.textContent='Clear shape filter';
+      resetSimilar.hidden=true;
+      browser.append(resetSimilar);
+      let similarTo=null;
+      resetSimilar.onclick=()=>{
+        similarTo=null;
+        resetSimilar.hidden=true;
+        offset=0;
+        run(showPage);
+      };
+      async function reconnectMoved(folder) {
+        const cards=(await read('cards')).filter(c=>c.folder===folder && c.hash);
+        if(!cards.length)return;
+        const files=await listModelsInFolder(folder);
+        const paths=new Set(files.map(m=>m.path));
+        const missing=cards.filter(c=>!paths.has(c.path));
+        if(!missing.length)return;
+        const moved=await reconcile(missing,files,path=>invoke('file_digest',{path}));
+        for (const card of moved)await refreshCard(card,null,false);
+        if(moved.length)await refreshCards();
+      }
+      let activeRoot, polling, visible=[];
+      watch.onclick=()=>run(async()=>{
+        if (activeRoot) {
+          await invoke('catalog_watch',{action:'stop',folder:activeRoot});
+          activeRoot=null;
+          clearInterval(polling);
+          watch.textContent='Watch selected folder';
+          return;
+        }
+        if(!roots.value) throw Error('Select an indexed folder first');
+        await invoke('catalog_watch',{action:'start',folder:roots.value});
+        activeRoot=roots.value;
+        watch.textContent='Stop watching '+activeRoot;
+        let busy=false, retry=false;
+        polling=setInterval(async()=>{
+          if(busy || scanTree.disabled || !activeRoot) return;
+          busy=true;
+          const folder=activeRoot;
+          try {
+            if(retry || await invoke('catalog_watch',{action:'poll',folder})){
+              await invoke('catalog_scan',{folder});
+              await reconnectMoved(folder);
+              if(browser.open) await showPage();
+              retry=false;
+            }
+          } catch(e) {
+            retry=true;
+            status.textContent='Snapshot retained · '+String(e);
+          } finally {busy=false}
+        },5000);
+      });
+      preview.onclick=()=>run(async()=>{
+        const request=requestId;
+        preview.disabled=true;
+        let failed=0;
+        try {
+          for (const row of visible) {
+            if(request!==requestId || !browser.open)break;
+            if(row.image || !/\.(stl|3mf|zip)$/i.test(row.path))continue;
+            status.textContent='Indexing '+row.path.split(/[\\/]/).at(-1);
+            try {await invoke(/\.zip$/i.test(row.path)?'archive_models':'catalog_preview',{path:row.path})}
+            catch {failed++}
+          }
+          if(request===requestId) {
+            await showPage();
+            if(failed)status.textContent+=' · '+failed+' previews or archives skipped';
+          }
+        } finally {preview.disabled=false}
+      });
+      async function browseZip(path,button) {
+        if(button.nextElementSibling?.dataset.members){button.nextElementSibling.remove();return}
+        const rows=await invoke('archive_models',{path});
+        const host=document.createElement('div');
+        host.dataset.members='true';
+        const filter=document.createElement('input'), items=document.createElement('div');
+        filter.placeholder=rows.length+' models · filter archive';
+        host.append(filter,items);
+        filter.oninput=()=>{
+          items.replaceChildren();
+          for(const {name,index} of rows.filter(r=>r.name.toLowerCase().includes(filter.value.toLowerCase())).slice(0,100)){
+            const open=document.createElement('button');
+            open.className='btn';
+            open.textContent=name;
+            open.onclick=()=>run(async()=>{
+              const bytes=await invoke('archive_open',{path,index,name});
+              const {object}=await viewer.parseModelData(new Uint8Array(bytes).buffer,name);
+              sceneManager.mutate(()=>viewer.addObject(object,name,{select:true}),'Import archive model');
+              viewer.fitCamera();
+              activateSection('build');
+            });
+            items.append(open);
+          }
+        };
+        filter.oninput();
+        button.after(host);
+        return 'Showing up to 100 matches. Filter to narrow results.';
+      }
       let offset = 0,
         requestId = 0,
         timeout;
-      async function showPage() {
+      async function showPage(folder = roots.value) {
         const n = ++requestId;
-        const result = await invoke('catalog_page', { query: field.value, offset });
+        const filters = {
+          similarTo, format: format.value, minBytes: Math.ceil(Number(minimum.value) * 1048576),
+          maxBytes: maximum.value === '' ? null : Math.floor(Number(maximum.value) * 1048576),
+        };
+        if (!minimum.checkValidity() || !maximum.checkValidity() ||
+            (filters.maxBytes !== null && filters.minBytes > filters.maxBytes)) {
+          status.textContent = 'Choose a nonnegative range with the maximum at least the minimum.';
+          prev.disabled = next.disabled = true;
+          list.replaceChildren();
+          return;
+        }
+        const result = await invoke('catalog_page', { query: field.value, offset, root: folder || null, filters });
         if (n !== requestId) return;
+        roots.replaceChildren(new Option('All saved folders', ''));
+        for (const row of result.roots) {
+          roots.add(new Option(row.path + ' · ' + new Date(row.time * 1000).toLocaleString(), row.path));
+        }
+        roots.value = folder;
+        refresh.disabled = forget.disabled = !roots.value;
         status.textContent =
           result.total + ' matching of ' + result.indexed + ' files · ' + result.skipped + ' read errors';
         prev.disabled = !offset;
         next.disabled = offset + result.rows.length >= result.total;
         list.replaceChildren();
+        visible=result.rows;
         for (const row of result.rows) {
           const button = document.createElement('button');
           button.className = 'library-card';
           button.title = row.path;
           button.textContent =
             row.path.split(/[\\\\/]/).at(-1) + ' · ' + (row.size / 1048576).toFixed(2) + ' MiB';
+          if(row.image){
+            const img=new Image();
+            img.src='data:image/png;base64,'+row.image;
+            img.alt='';
+            button.prepend(img);
+            if(row.similar>1)button.append(' · '+row.similar+' similar shapes (including this one)');
+          }
           button.onclick = () =>
             run(async () => {
+              if(/\.zip$/i.test(row.path))return browseZip(row.path,button);
               await loadModelFromPath(row.path);
               activateSection('build');
             });
           list.append(button);
+          if(row.similar>1 && !similarTo){
+            const related=document.createElement('button');
+            related.className='btn';
+            related.textContent='Compare similar shapes';
+            related.onclick=()=>{
+              similarTo=row.path;
+              resetSimilar.hidden=false;
+              field.value=format.value=minimum.value=maximum.value=searches.value='';
+              offset=0;
+              run(()=>showPage(''));
+            };
+            list.append(related);
+          }
         }
       }
-      scanTree.onclick = () =>
-        run(async () => {
-          const folder = await pickFolder();
-          if (!folder) return;
-          scanTree.disabled = true;
-          status.textContent = 'Reading model paths. The index stays in memory for this session.';
-          try {
-            await invoke('catalog_scan', { folder });
-            offset = 0;
-            await showPage();
-          } catch (e) {
-            status.textContent = String(e);
-          } finally {
-            scanTree.disabled = false;
-          }
-        });
-      field.oninput = () => {
+      async function update(folder, remove = false) {
+        if (!folder) return;
+        ++requestId;
+        clearTimeout(timeout);
+        scanTree.disabled = refresh.disabled = forget.disabled = roots.disabled = field.disabled =
+          format.disabled = minimum.disabled = maximum.disabled = searches.disabled = prev.disabled = next.disabled = true;
+        status.textContent = remove ? 'Removing index…' : 'Indexing model paths locally…';
+        try {
+          if(remove && activeRoot===folder) watch.click();
+          await invoke(remove ? 'catalog_forget' : 'catalog_scan', { folder });
+          if(!remove)await reconnectMoved(folder);
+          offset = 0;
+          await showPage(remove ? '' : folder);
+        } catch (error) {
+          await showPage();
+          status.textContent = String(error) + ' · ' + status.textContent;
+        } finally {
+          scanTree.disabled = roots.disabled = field.disabled = false;
+          format.disabled = minimum.disabled = maximum.disabled = searches.disabled = false;
+          refresh.disabled = forget.disabled = !roots.value;
+        }
+      }
+      scanTree.onclick = () => run(async () => update(await pickFolder()));
+      refresh.onclick = () => run(() => update(roots.value));
+      forget.onclick = () => {
+        if (confirm('Forget this local index? Files will stay on disk.\n' + roots.value))
+          run(() => update(roots.value, true));
+      };
+      roots.onchange = () => { offset = 0; run(showPage); };
+      browser.ontoggle = () => {
+        if (browser.open && !scanTree.disabled) run(showPage);
+      };
+      format.onchange = minimum.oninput = maximum.oninput = field.oninput = () => {
+        searches.value = '';
+        removeSearch.disabled = true;
         clearTimeout(timeout);
         offset = 0;
         timeout = setTimeout(() => run(showPage), 200);

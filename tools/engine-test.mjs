@@ -1,7 +1,7 @@
 // Build with cargo build --release --manifest-path src-tauri/Cargo.toml --example engine-check
 import * as T from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8, zipSync, strToU8 } from 'fflate';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,6 +43,7 @@ function inspect(root) {
 }
 try {
   const root = new T.Group();
+  root.userData.sceneName = 'Épreuve 模型 #1';
   const child = new T.Mesh(new T.BoxGeometry(100,40,30).toNonIndexed());
   child.position.x=37;
   child.scale.x=-1;
@@ -70,6 +71,8 @@ try {
   assert.deepEqual(geo.boundingBox.getSize(new T.Vector3()).toArray(),[200,80,60]);
   const files = projectFiles(collectProject({getObjects:()=>objects},{mmPerUnit:10}));
   const zipped = new Uint8Array(run('save-project',{files}));
+  if (process.env.STUDIO_EXCHANGE)
+    writeFileSync(join(process.env.STUDIO_EXCHANGE,'fixture-v1.swh'), zipped);
   const shifted=root.clone();
   shifted.position.set(50,24,-100);
   assert.deepEqual(run('fingerprint',{objects}),run('fingerprint',{objects:[shifted]}));
@@ -82,6 +85,7 @@ try {
     else assert.deepEqual(inflated[name],value);
   }
   const project = parseProjectZip(zipped);
+  assert.equal(Buffer.from(run('thumbnail-stl',{files:{input:stl}})).readUInt32BE(16),128);
   const attributes = new Float32Array(new Uint8Array(run('read-stl',{files:{input:stl}})).buffer);
   assert.deepEqual(attributes.subarray(0,108),geo.attributes.position.array);
   assert.deepEqual(attributes.subarray(108),geo.attributes.normal.array);
@@ -89,10 +93,31 @@ try {
   assert.equal(restored.position.x,37);
   assert.deepEqual(restored.geometry.attributes.color.array,paint);
   assert.equal(project.meta.mmPerUnit,10);
-  for (const archive of [run('3mf',packageOptions(objects)),build3MF(objects).bytes]) {
+  const documentFields = {metadata:{Title:'A & B <prototype>', Designer:'Ana', privateKey:'omit-me'}};
+  for (const archive of [run('3mf',packageOptions(objects, documentFields)),build3MF(objects, documentFields).bytes]) {
     const xml = strFromU8(unzipSync(archive)['3D/3dmodel.model']);
+    const extras = { ...unzipSync(archive), 'Metadata/project_settings.config':strToU8('{"filament":"red"}') };
+    const change = (files,field) => ({files:{input:zipSync(files)},params:{field,value:'B & <C>'}});
+    assert.equal(Buffer.from(run('thumbnail-3mf',{files:{input:archive}})).readUInt32BE(20),128);
+    const baked = unzipSync(run('scale-source-3mf',{files:{input:zipSync(extras)},params:{factor:1.5,bake:true}}));
+    assert.equal(strFromU8(baked['Metadata/project_settings.config']),'{"filament":"red"}');
+    const scaled = unzipSync(run('scale-source-3mf',{files:{input:zipSync(extras)},params:{factor:1.5}}));
+    const scaledXml=strFromU8(scaled['3D/3dmodel.model']);
+    assert.equal(scaledXml.split('<build>')[0],xml.split('<build>')[0]);
+    assert.match(scaledXml,/transform="1.5 0 0 0 1.5 0 0 0 1.5 0 0 0"/);
+    assert.equal(strFromU8(scaled['Metadata/project_settings.config']),'{"filament":"red"}');
+    rejects(enginePacket('scale-source-3mf',{files:{input:archive},params:{factor:-1}}).packet,/scale/);
+    const annotated = unzipSync(run('annotate-3mf', change(extras,'Title')));
+    assert.equal(strFromU8(annotated['3D/3dmodel.model']),xml.replace('A &amp; B &lt;prototype&gt;','B &amp; &lt;C&gt;'));
+    assert.equal(strFromU8(annotated['Metadata/project_settings.config']),'{"filament":"red"}');
+    const added = unzipSync(run('annotate-3mf',change(extras,'Description')));
+    assert.equal(strFromU8(added['3D/3dmodel.model']),xml.replace('<resources>', '<metadata name="Description">B &amp; &lt;C&gt;</metadata><resources>'));
+    rejects(enginePacket('annotate-3mf',change(extras,'unit')).packet,/Unsupported document/);
+    rejects(enginePacket('annotate-3mf',change({...extras,'_xmlsignatures/sig.xml':new Uint8Array()},'Title')).packet,/signed/);
     const unpacked = unpackRecords(run('unpack-3mf',{files:{input:archive}}));
     assert.equal(strFromU8(unpacked['3D/3dmodel.model']),xml);
+    assert.ok(xml.includes('<metadata name="Title">A &amp; B &lt;prototype&gt;</metadata>'));
+    assert.ok(!xml.includes('omit-me'));
     assert.match(xml,/unit="millimeter"/);
     assert.match(xml,/#FF0000/i);
     assert.match(xml,/#00FF00/i);

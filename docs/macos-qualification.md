@@ -1,6 +1,6 @@
 # STLWarehouse Studio on macOS
 
-Target release v0.4.0. Development started from [`5bdcc22`](https://github.com/alexzogh/stlwarehouse_studio/commit/5bdcc22459ac27e3bc7433c97e3ee6f365f44550), after the public [Windows v0.3.0 release](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.3.0). The [Apple Silicon preview](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.4.0-macos.1) uses a Tauri version override for the Mac build. Shared package manifests remain at 0.3.0 until cross-platform integration. File formats and the Windows bundle configuration remain shared.
+For the current branch, use the [0.5.0 M4 checks](studio-0.5.md#reproducing-checks). The following notes describe the historical 0.4 baseline. Development started from [`5bdcc22`](https://github.com/alexzogh/stlwarehouse_studio/commit/5bdcc22459ac27e3bc7433c97e3ee6f365f44550), after the public [Windows v0.3.0 release](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.3.0). The [Apple Silicon preview](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.4.0-macos.1) uses a Tauri version override for the Mac build. Shared package manifests remain at 0.3.0 until cross-platform integration. File formats and the Windows bundle configuration remain shared.
 
 ## Build and test on Apple Silicon
 

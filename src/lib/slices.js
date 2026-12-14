@@ -2,6 +2,13 @@ import * as T from 'three';
 import { eachMesh } from './build/meshops.js';
 import { $, value, profile, margin } from './plates.js';
 
+export function calibration(history, source) {
+  const ratios = history.filter(h=>h.source===source).map(h=>h.elapsed/h.seconds)
+    .filter(n=>Number.isFinite(n) && n>0).sort((a,b)=>a-b);
+  const n = ratios.length;
+  return {count:n, factor:n ? (ratios[(n-1)>>1]+ratios[n>>1])/2 : 1};
+}
+
 // Text-only inspector. Never forward commands to a device.
 export function accuracy(history) {
   const valid = history.filter(
@@ -33,8 +40,16 @@ export function parseMoves(text, bed) {
     isSupport = false,
     count = 0;
   for (const line of text.split(/\r?\n/)) {
-    const [code, comment = ''] = line.toUpperCase().split(';');
-    if (comment.startsWith('TIME:')) reported = parseFloat(comment.slice(5)) || 0;
+    const [code, ...notes] = line.toUpperCase().split(';');
+    const comment = notes[0]?.trim() || '';
+    for (const note of notes) {
+      const match = note.trim().match(/^(TIME|ESTIMATED PRINTING TIME(?: \(NORMAL MODE\))?|TOTAL ESTIMATED TIME|MODEL PRINTING TIME)\s*[:=]\s*(.+)$/);
+      if (!match || (reported && match[1]==='MODEL PRINTING TIME')) continue;
+      const duration = match[2];
+      if (match[1]==='TIME' && /^\d+(\.\d+)?$/.test(duration)) reported = +duration;
+      else if (/^(?:\d+\s*[DHMS]\s*)+$/.test(duration))
+        reported = Array.from(duration.matchAll(/(\d+)\s*([DHMS])/g)).reduce((n,[,v,u])=>n+v*({D:86400,H:3600,M:60,S:1})[u],0);
+    }
     if (comment.startsWith('TYPE:')) isSupport = comment.includes('SUPPORT');
     const [cmd, ...words] = code.match(/[A-Z][-+]?(?:\d+\.?\d*|\.\d+)/g) || [];
     if (!cmd) continue;
@@ -98,7 +113,7 @@ export function parseMoves(text, bed) {
     unsupported,
     filament,
     support,
-    seconds: reported || time,
+    seconds: reported || time, feedSeconds: time, timeSource: reported ? 'slicer' : 'feed rate',
   };
 }
 
@@ -115,6 +130,7 @@ export function installSlices(context, { section, action }) {
     <label>Filament mm<input type="number" id="profile-dia" min="0.1" step="any" value="1.75"></label>
     <label>Machine $/h<input type="number" id="profile-rate" min="0" step="any" value="2"></label>
     <label>Waste %<input type="number" id="profile-waste" min="0" step="any" value="5"></label>
+    <label>Actual minutes (optional)<input type="number" id="slice-minutes" min="0.01" step="any"></label>
     <label>Actual cost $<input type="number" id="slice-actual" min="0.01" step="any"></label>`,
   );
   const range = $('slice-height'),
@@ -226,19 +242,22 @@ export function installSlices(context, { section, action }) {
   function quote(record) {
     if (!data || source !== $('slice-file').files[0]) throw Error('Inspect the toolpath first');
     const grams = (Math.PI * (value('profile-dia') / 2) ** 2 * value('profile-density')) / 1000;
-    const cost =
-      (data.seconds / 3600) * value('profile-rate') +
-      (data.filament * grams * (1 + value('profile-waste') / 100) * value('profile-cost')) / 1000;
-    if (!cost) throw Error('Check printer rate and extrusion');
     const key = 'studio.actuals.' + $('profile-machine').value;
     const history = JSON.parse(localStorage.getItem(key) || '[]');
+    const {factor,count} = calibration(history,data.timeSource);
+    const seconds = data.seconds * factor;
+    const cost =
+      (seconds / 3600) * value('profile-rate') +
+      (data.filament * grams * (1 + value('profile-waste') / 100) * value('profile-cost')) / 1000;
+    if (!cost) throw Error('Check printer rate and extrusion');
     if (record) {
-      history.push({ file: source.name, cost, actual: value('slice-actual') });
+      const elapsed = $('slice-minutes').value ? 60*value('slice-minutes') : null;
+      history.push({ elapsed, seconds:data.seconds, source:data.timeSource, file: source.name, cost, actual: value('slice-actual') });
       localStorage.setItem(key, JSON.stringify(history.slice(-100)));
     }
     const ratios = history.map((h) => h.actual / h.cost);
     return (
-      (data.seconds / 3600).toFixed(2) +
+      data.timeSource+' × '+factor.toFixed(3)+' ('+count+' timing samples) · '+(seconds / 3600).toFixed(2) +
       ' h · ' +
       (data.filament * grams).toFixed(1) +
       ' g including ' +

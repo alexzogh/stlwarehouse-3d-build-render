@@ -1,3 +1,4 @@
+import { descendants } from './dependencies.js';
 import * as T from 'three';
 import { zipSync, unzipSync } from 'fflate';
 import { $, value } from './plates.js';
@@ -120,15 +121,50 @@ export function installRevisions(context, { section, action, selected }) {
     panel.querySelector('pre').textContent =
       changes.join('\n') || 'Matching dimensions, transforms, materials and recipes';
   });
-  action(panel, 'Restore A', async () => {
-    const version = await get('rev-a'),
-      files = {};
+  async function verifiedBytes(version) {
+    const files = Object.create(null);
     for (const [path, key] of version.entries) {
       const block = await request(db.transaction('blocks').objectStore('blocks').get(key));
       if (!block || (await digest(block)) !== key) throw Error('Missing or damaged checkpoint data');
       files[path] = block;
     }
-    await restoreProject(zipSync(files, { level: 0 }), 'Restore checkpoint');
+    return zipSync(files, { level: 0 });
+  }
+  action(panel, 'Export A as project', async () => {
+    const version = await get('rev-a');
+    if (await context.saveBytes(await verifiedBytes(version), 'checkpoint.swh'))
+      return 'Verified checkpoint exported';
+  });
+  action(panel, 'Delete A', async () => {
+    const version = await get('rev-a');
+    if (!confirm('Permanently delete the local checkpoint “' + version.name + '”?')) return;
+    // Read surviving references and free blocks in one write transaction. No
+    // asynchronous crypto or file prompts while IndexedDB holds the lock.
+    const tx = db.transaction(['versions', 'blocks'], 'readwrite');
+    const versions = tx.objectStore('versions');
+    const blocks = tx.objectStore('blocks');
+    const candidates = new Set(version.entries.map(([,key]) => key));
+    versions.delete(version.id);
+    const cursor = versions.openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (row) {
+        for (const [,key] of row.value.entries) candidates.delete(key);
+        row.continue();
+      } else {
+        for (const key of candidates) blocks.delete(key);
+      }
+    };
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    await refresh();
+    return 'Checkpoint removed · ' + candidates.size + ' unused blocks released';
+  });
+  action(panel, 'Restore A', async () => {
+    const version = await get('rev-a');
+    await restoreProject(await verifiedBytes(version), 'Restore checkpoint');
     return 'Restored ' + version.name;
   });
 
@@ -184,18 +220,14 @@ export function installRevisions(context, { section, action, selected }) {
     parent.quaternion.copy(source.quaternion);
     const center = new T.Box3().setFromObject(source, true).getCenter(new T.Vector3());
     parent.position.copy(viewer.model.worldToLocal(center));
-    const deps = viewer
-      .getObjects()
-      .filter(
-        (o) =>
-          o.userData.recipe && source.userData.sourceId && o.userData.basedOn === source.userData.sourceId,
-      );
+    const deps = descendants(source, viewer.getObjects());
+    const names = new Map([source,...deps].map(o=>[o.userData.sourceId,o.name]));
     const choices = deps.map((o) => {
       const label = document.createElement('label'),
         input = document.createElement('input');
       input.type = 'checkbox';
       input.checked = true;
-      label.append(input, o.name);
+      label.append(input, names.get(o.userData.basedOn)+' → '+o.name);
       list.append(label);
       return { o, input };
     });
@@ -214,27 +246,35 @@ export function installRevisions(context, { section, action, selected }) {
     const { parent, source, file, hash, choices } = stage;
     const updates = [];
     const basedOn = crypto.randomUUID();
-    parent.userData = { sourceId: basedOn, sourceHash: hash };
+    const imported = parent.children[0]?.userData;
+    parent.userData = { sourceId: basedOn, sourceHash: hash,
+      packageReport: imported?.packageReport, document3mf: imported?.document3mf };
     const root = new T.Group();
     root.matrixAutoUpdate = false;
     root.matrix.copy(viewer.model.matrixWorld);
     root.add(parent);
     root.updateMatrixWorld(true);
+    const rebuilt = new Map([[source.userData.sourceId,parent]]);
     for (const { o, input } of choices) {
       if (!input.checked) continue;
       if (o.userData.locked || !viewer.getObjects().includes(o)) throw Error('Dependent variant unavailable');
       const recipe = structuredClone(o.userData.recipe);
-      const mesh = await buildVariant(parent, recipe, bedMmPerUnit());
-      mesh.userData = { ...mesh.userData, basedOn, recipe };
-      updates.push([o, toRootLocal(mesh)]);
+      const base = rebuilt.get(o.userData.basedOn);
+      if (!base) throw Error('Select the parent of '+o.name+' too');
+      const mesh = await buildVariant(base, recipe, bedMmPerUnit());
+      mesh.userData = { ...mesh.userData, basedOn:base.userData.sourceId, sourceId:crypto.randomUUID(), recipe };
+      rebuilt.set(o.userData.sourceId,mesh);
+      updates.push([o, mesh]);
     }
     sceneManager.mutate(() => {
       source.visible = false;
       viewer.addObject(parent, file.name, { normalize: false });
       parent.visible = !updates.length;
       for (const [o, mesh] of updates) {
+        const visible = o.visible;
         o.visible = false;
-        viewer.addObject(mesh, o.name, { normalize: false });
+        viewer.addObject(toRootLocal(mesh), o.name, { normalize: false });
+        mesh.visible = visible || !updates.some(([child])=>child.userData.basedOn===o.userData.sourceId);
       }
     }, 'Update linked models');
     stage = null;

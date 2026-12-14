@@ -21,7 +21,7 @@ export function installStudio(context) {
       const result = await action();
       if (typeof result === 'string') message.textContent = result;
     } catch (error) {
-      message.textContent = error.message;
+      message.textContent = error.message ?? String(error);
     } finally {
       if (message.textContent) message.scrollIntoView({ block: 'nearest' });
     }

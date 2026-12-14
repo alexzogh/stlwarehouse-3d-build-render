@@ -28,7 +28,14 @@ export const BatchActionLabels = {
 //   onModelError(model, index, total, error)
 //   signal      - AbortSignal to cancel the batch
 const historyKey = 'studio.batch.v1';
-export function batchHistory() {
+export async function batchHistory() {
+  if (desktopEngine()) {
+    const saved = await invoke('queue_load', {});
+    if (saved.length >= 8) return saved;
+    const ids = new Set(saved.map(job => job.output));
+    const legacy = JSON.parse(localStorage.getItem(historyKey) || '[]');
+    return [...saved, ...legacy.filter(job => !ids.has(job.output))].slice(0, 8);
+  }
   return JSON.parse(localStorage.getItem(historyKey) || '[]');
 }
 
@@ -44,7 +51,7 @@ export async function intact(proof, path, hashFile) {
 }
 
 export async function prepareBatch(folder, models, actions, mode, settings) {
-  const history = batchHistory();
+  const history = await batchHistory();
   const key = JSON.stringify([folder, actions, settings]);
   const previous = history.find((job) => job.key === key);
   const id = (model) => JSON.stringify([model.name, model.size, model.modifiedMs]);
@@ -77,16 +84,62 @@ export async function prepareBatch(folder, models, actions, mode, settings) {
   if (!pending.length) throw Error('No matching models to process');
   const recent = [job, ...history.filter((item) => item !== job)].slice(0, 8);
   const persist = () => localStorage.setItem(historyKey, JSON.stringify(recent));
-  persist();
+  if (desktopEngine()) await invoke('queue_start', {job});
+  else persist();
   return {
     models: pending,
     outputFolder: job.output,
-    record(model, status, proof) {
+    async record(model, status, proof) {
+      if (desktopEngine()) {
+        await invoke('queue_record', {id: job.output, model: id(model), status, proof: proof ?? null});
+        return;
+      }
       if (proof) job.proofs[id(model)] = proof;
       job.items[id(model)] = status;
       persist();
     },
   };
+}
+
+// Filename partitioning keeps independently mounted copies on the same shard.
+export function partition(models, worker, count) {
+  if (![worker,count].every(Number.isInteger) || worker<1 || worker>count || count>128)
+    throw Error('Choose worker 1 through worker count (maximum 128)');
+  return models.filter(model=>{
+    let hash=2166136261;
+    for (const byte of new TextEncoder().encode(model.name.normalize('NFC')))
+      hash=Math.imul(hash^byte,16777619);
+    return (hash>>>0)%count===worker-1;
+  });
+}
+
+export function estimateMemory(model, root, pixels, video) {
+  const buffers = new Set(), textures = new Set();
+  let gpu = pixels * (video ? 40 : 24);
+  root?.traverse(o=>{
+    if(!o.geometry) return;
+    for(const attr of [...Object.values(o.geometry.attributes),o.geometry.index])
+      if(attr?.array) buffers.add(attr.array.buffer);
+    for(const m of [o.material].flat()) for(const t of Object.values(m || {}))
+      if(t?.isTexture) textures.add(t);
+  });
+  for (const buffer of buffers) gpu+=buffer.byteLength;
+  for (const t of textures) gpu+=(t.image?.width||0)*(t.image?.height||0)*6;
+  const decode = root ? 0 : (model.size||0)*(/\.3mf$/i.test(model.name)?12:4);
+  return {gpu, ram:decode+pixels*(video?64:16)};
+}
+
+class BudgetPause extends Error {}
+async function checkBudget(options,model,root) {
+  const video = options.actions?.includes(BatchActions.VIDEO360);
+  const {shots,videoOptions:v}=options;
+  const pixels=Math.max((shots?.size||1600)*(shots?.height||shots?.size||1200),
+    video ? (v?.width||1920)*(v?.height||1080) : 0);
+  const {ram,gpu}=estimateMemory(model,root,pixels,video);
+  if (options.gpuBytes>0 && gpu>options.gpuBytes)
+    throw new BudgetPause('Batch paused at '+model.name+' · estimated GPU use '+Math.ceil(gpu/1048576)+' MiB exceeds budget');
+  if (desktopEngine() && options.reserveBytes>0 && await invoke('memory_available') < options.reserveBytes+ram)
+    throw new BudgetPause('Batch paused at '+model.name+' · free RAM or lower reserve and resume');
 }
 
 export async function runBatch(options) {
@@ -110,6 +163,7 @@ export async function runBatch(options) {
   for (let i = 0; i < models.length; i++) {
     if (signal?.aborted) break;
     const model = models[i];
+    await checkBudget(options,model);
     onModelStart?.(model, i, models.length);
 
     const outputs = [];
@@ -149,6 +203,7 @@ export async function runBatch(options) {
           const shots = options.shots;
           for (const view of shots?.views || ['render']) {
             if (signal?.aborted) break;
+            await checkBudget(options,model,viewer.model);
             if (shots) frame(view, shots.size/(shots.height||shots.size));
             const blob = shots
               ? await viewer.captureFrameSized(shots.size, shots.height||shots.size)
@@ -164,6 +219,7 @@ export async function runBatch(options) {
           }
           onModelProgress?.(model, i, models.length, action, 1);
         } else if (action === BatchActions.VIDEO360) {
+          await checkBudget(options,model,viewer.model);
           if (options.shots) frame('iso', videoOptions.width / videoOptions.height || 1);
           const mp4 = await render360Video(viewer, {
             ...videoOptions,
@@ -178,12 +234,13 @@ export async function runBatch(options) {
       }
 
       if (signal?.aborted) break;
-      options.record?.(model, 'done', { input, outputs });
+      await options.record?.(model, 'done', { input, outputs });
       onModelDone?.(model, i, models.length, outputs);
       results.push({ model, ok: true, outputs });
     } catch (e) {
       if (signal?.aborted) break;
-      options.record?.(model, 'failed');
+      if (e instanceof BudgetPause) throw e;
+      await options.record?.(model, 'failed');
       onModelError?.(model, i, models.length, e);
       results.push({ model, ok: false, error: String(e?.message ?? e) });
     }

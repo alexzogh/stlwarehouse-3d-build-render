@@ -64,7 +64,8 @@ export function installWorkflows(context, run, reveal) {
 
   const stack = section(['build','texture'], 'Modifiers and recipes');
   stack.insertAdjacentHTML('beforeend', `
-    <select id="modifier" aria-label="Modifier">${Object.keys(modifiers).map(name => '<option>' + name + '</option>').join('')}</select>
+    <label><input id="chain-variant" type="checkbox"> Chain from selected result</label>
+    <select id="modifier"  aria-label="Modifier">${Object.keys(modifiers).map(name => '<option>' + name + '</option>').join('')}</select>
     <label>Value<input type="number" id="amount" value="100" min="0.00001" step="any"></label>
     <div id="steps"></div>`);
   let steps = [];
@@ -96,19 +97,22 @@ export function installWorkflows(context, run, reveal) {
   action(stack, 'Edit selected variant', () => {
     const obj = selected();
     if (!obj.userData.recipe) throw Error('Select a generated variant');
+    $('chain-variant').checked = false;
     steps = structuredClone(obj.userData.recipe);
     draw();
   });
   action(stack, 'Create variant · keep original', async () => {
     if (!steps.length) throw Error('Add a modifier first');
     const obj = selected();
-    const source = viewer.getObjects().find(o => o.userData.sourceId === obj.userData.basedOn && obj.userData.basedOn) || obj;
+    const source = $('chain-variant').checked ? obj : viewer.getObjects().find(o => o.userData.sourceId === obj.userData.basedOn && obj.userData.basedOn) || obj;
     const recipe = structuredClone(steps);
     const result = await buildVariant(source, recipe, bedMmPerUnit());
     source.userData.sourceId ||= crypto.randomUUID();
+    result.userData.sourceId = crypto.randomUUID();
     result.userData.basedOn = source.userData.sourceId;
     result.userData.recipe = recipe;
     variant(obj, [result], 'Variant');
+    if (result.userData.reviewFaces) return result.userData.reviewFaces+' faces need paint review (magenta)';
     return 'Original hidden. Undo to compare or use the object list.';
   });
   const art = section(['texture','build'], 'SVG relief');

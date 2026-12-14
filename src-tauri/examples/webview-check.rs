@@ -27,7 +27,17 @@ async fn test_output(
         .unwrap();
     let meta: serde_json::Value = serde_json::from_slice(&raw).unwrap();
     if meta["kind"] != "Dialog" {
-        return batch::write_output(app, request).await;
+        let result = batch::write_output(app, request).await;
+        if result.is_ok()
+            && std::env::var("STUDIO_RESTART").as_deref() == Ok("interrupt")
+            && meta["name"].as_str().unwrap_or_default().ends_with(".png")
+        {
+            static IMAGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            if IMAGES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2 {
+                std::process::exit(77);
+            }
+        }
+        return result;
     }
     let name = meta["name"].as_str().unwrap();
     assert!(matches!(
@@ -79,6 +89,10 @@ fn main() {
     let directory = std::env::var("STUDIO_TEST_DIR").expect("Use tools/desktop-test.mjs");
     let script = include_str!("../../tools/desktop-fixture.js")
         .replace(
+            "__RESTART__",
+            &serde_json::to_string(&std::env::var("STUDIO_RESTART").unwrap_or_default()).unwrap(),
+        )
+        .replace(
             "__OUTPUT_DIRECTORY__",
             &serde_json::to_string(&directory).unwrap(),
         )
@@ -109,8 +123,17 @@ fn main() {
             test_pick,
             test_pick_folder,
             batch::list_models_in_folder,
+            catalog::catalog_watch,
+            catalog::catalog_preview,
+            catalog::archive_models,
+            catalog::archive_open,
             catalog::catalog_scan,
             catalog::catalog_page,
+            catalog::catalog_forget,
+            queue::queue_load,
+            queue::queue_start,
+            queue::queue_record,
+            queue::memory_available,
             batch::read_model_bytes,
             batch::file_digest,
             presets::list_presets,

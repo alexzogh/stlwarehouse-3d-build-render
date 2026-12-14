@@ -4,8 +4,7 @@ on:
     branches: [feature/stlwarehouse-studio]
     paths-ignore: ['**/*.md']
   workflow_dispatch:
-  pull_request:
-    branches: [main]
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -26,10 +25,19 @@ jobs:
       - run: cargo test --lib --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - run: cargo build --examples --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - run: node tools/engine-test.mjs --debug
+        env:
+          STUDIO_EXCHANGE: .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: project-windows
+          path: fixture-v1.swh
+          if-no-files-found: error
+          retention-days: 3
       - run: node tools/solid-test.mjs --debug
         env:
           TEST_SDF: "1"
       - run: node tools/desktop-test.mjs
+      - run: node tools/restart-test.mjs
       - run: npm run tauri -- build
       - name: Verify legacy MSI upgrade, association and removal, then NSIS install and removal
         run: ./tools/installer-test.ps1

@@ -385,6 +385,294 @@ fn verify_doc(doc: Document, meshes: &[Mesh]) -> Result<()> {
     Ok(())
 }
 
+// Only change one top-level document field. Do not serialize the vendor's XML
+// tree or rebuild meshes: extension namespaces and triangle order matter.
+fn annotate_xml(xml: &[u8], key: &str, value: &str) -> Result<Vec<u8>> {
+    // quick-xml reports positions relative to the document after the BOM.
+    // Use an explicit slice so all splice offsets are in original-file bytes.
+    let body = xml.strip_prefix(b"\xef\xbb\xbf").unwrap_or(xml);
+    let offset = xml.len() - body.len();
+    let mut reader = Reader::from_reader(body);
+    let mut opening = None;
+    let mut range = None;
+    let mut depth = 0usize;
+    let insertion = loop {
+        let before = offset + reader.buffer_position() as usize;
+        if before > 1024 * 1024 {
+            return Err("3MF header exceeds 1 MiB".into());
+        }
+        let event = reader.read_event()?;
+        match &event {
+            Event::DocType(_) | Event::Eof => return Err("Unsupported 3MF document header".into()),
+            Event::Start(tag) | Event::Empty(tag) => {
+                if depth == 0 {
+                    if tag.name().as_ref() != b"model" {
+                        return Err("Expected a default-namespace model".into());
+                    }
+                } else if depth == 1 && tag.name().as_ref() == b"resources" {
+                    break before;
+                } else if depth == 1
+                    && tag.name().as_ref() == b"metadata"
+                    && attribute(tag, b"name")?.as_deref() == Some(key)
+                {
+                    if range.is_some() {
+                        return Err("Multiple values exist for this document field".into());
+                    }
+                    if matches!(event, Event::Empty(_)) {
+                        let end = offset + reader.buffer_position() as usize;
+                        if !xml[before..end].ends_with(b"/>") {
+                            return Err("Invalid empty metadata".into());
+                        }
+                        let escaped = quick_xml::escape::escape(value);
+                        let replacement = format!(">{escaped}</metadata>");
+                        range = Some((end - 2, end, replacement));
+                    } else {
+                        opening = Some(offset + reader.buffer_position() as usize);
+                    }
+                } else if opening.is_some() {
+                    return Err("Structured metadata cannot be replaced".into());
+                }
+                if matches!(event, Event::Start(_)) {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => {
+                depth = depth.checked_sub(1).ok_or("Unbalanced model header")?;
+                if depth == 1 {
+                    if let Some(start) = opening.take() {
+                        range =
+                            Some((start, before, quick_xml::escape::escape(value).into_owned()));
+                    }
+                }
+            }
+            _ => {}
+        }
+    };
+    let (start, end, text) = range.unwrap_or_else(|| {
+        let value = quick_xml::escape::escape(value);
+        (
+            insertion,
+            insertion,
+            format!(r#"<metadata name="{key}">{value}</metadata>"#),
+        )
+    });
+    Ok([&xml[..start], text.as_bytes(), &xml[end..]].concat())
+}
+
+// Keep triangle order, paint, object IDs and component references intact.
+// Only the top-level build matrices change. Scale about the package origin.
+fn scale_build(xml: &[u8], factor: f64, bake: bool) -> Result<Vec<u8>> {
+    let body = xml.strip_prefix(b"\xef\xbb\xbf").unwrap_or(xml);
+    let offset = xml.len() - body.len();
+    let mut reader = Reader::from_reader(body);
+    let mut out = Vec::with_capacity(xml.len());
+    let mut cursor = 0;
+    let mut depth = 0usize;
+    let mut build = false;
+    loop {
+        let before = offset + reader.buffer_position() as usize;
+        let event = reader.read_event()?;
+        match &event {
+            Event::Start(tag) | Event::Empty(tag) => {
+                if depth == 1 && tag.name().as_ref() == b"build" {
+                    build = matches!(event, Event::Start(_));
+                }
+                // Slicer readers may ignore build scale on single instances. Baking
+                // changes coordinates and every local translation once, leaving
+                // the basis, connectivity, paint and resource IDs intact.
+                let item = depth == 2 && build && tag.name().as_ref() == b"item";
+                let vertex = bake && tag.name().as_ref() == b"vertex";
+                let component = bake && tag.name().as_ref() == b"component";
+                if item || vertex || component {
+                    let mut edited = tag.to_owned();
+                    edited.clear_attributes();
+                    let mut transform = false;
+                    for attr in tag.attributes() {
+                        let attr = attr?;
+                        let key = attr.key.as_ref();
+                        if vertex && matches!(key, b"x" | b"y" | b"z") {
+                            let value = attr.unescape_value()?.parse::<f64>()? * factor;
+                            if !value.is_finite() {
+                                return Err("Invalid vertex".into());
+                            }
+                            edited.push_attribute((
+                                std::str::from_utf8(key)?,
+                                value.to_string().as_str(),
+                            ));
+                        } else if !vertex && key == b"transform" {
+                            transform = true;
+                            let mut values = attr
+                                .unescape_value()?
+                                .split_whitespace()
+                                .map(str::parse::<f64>)
+                                .collect::<std::result::Result<Vec<_>, _>>()?;
+                            if values.len() != 12 {
+                                return Err("Invalid transform".into());
+                            }
+                            for value in &mut values[if bake { 9 } else { 0 }..] {
+                                *value *= factor;
+                            }
+                            if !values.iter().all(|x| x.is_finite()) {
+                                return Err("Invalid scale".into());
+                            }
+                            let text = values
+                                .iter()
+                                .map(f64::to_string)
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            edited.push_attribute(("transform", text.as_str()));
+                        } else {
+                            edited.push_attribute(attr);
+                        }
+                    }
+                    if !bake && !transform {
+                        let text = ID.map(|x| (x * factor).to_string()).join(" ");
+                        edited.push_attribute(("transform", text.as_str()));
+                    }
+                    out.extend_from_slice(&xml[cursor..before]);
+                    let mut writer = quick_xml::Writer::new(&mut out);
+                    writer.write_event(if matches!(event, Event::Empty(_)) {
+                        Event::Empty(edited)
+                    } else {
+                        Event::Start(edited)
+                    })?;
+                    cursor = offset + reader.buffer_position() as usize;
+                }
+                if matches!(event, Event::Start(_)) {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => {
+                depth = depth.checked_sub(1).ok_or("Unexpected XML closing tag")?;
+                if depth == 1 {
+                    build = false;
+                }
+            }
+            Event::DocType(_) => return Err("Unsupported XML document type".into()),
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if cursor == 0 && !bake {
+        return Err("No supported 3MF build items".into());
+    }
+    out.extend_from_slice(&xml[cursor..]);
+    Ok(out)
+}
+
+fn verify_scaled(before: &[u8], after: &[u8], factor: f64) -> Result<()> {
+    let (mut a, mut b) = (before, after);
+    while !a.is_empty() {
+        let size = u32::from_le_bytes(take(&mut a, 4)?.try_into()?) as usize;
+        if take(&mut b, 4)? != (size as u32).to_le_bytes() {
+            return Err("Part changed".into());
+        }
+        let header = take(&mut a, size.next_multiple_of(4))?;
+        if take(&mut b, header.len())? != header {
+            return Err("Part identity changed".into());
+        }
+        let (_, n, paint): (String, usize, bool) = serde_json::from_slice(&header[..size])?;
+        for _ in 0..3 * n {
+            let expected = f32::from_le_bytes(take(&mut a, 4)?.try_into()?) as f64 * factor;
+            let actual = f32::from_le_bytes(take(&mut b, 4)?.try_into()?) as f64;
+            if !actual.is_finite()
+                || !expected.is_finite()
+                || (actual - expected).abs() > 1e-5_f64.max(expected.abs() * 3e-7)
+            {
+                return Err("Position changed outside requested scale".into());
+            }
+        }
+        if paint && take(&mut a, n * 12)? != take(&mut b, n * 12)? {
+            return Err("Paint changed".into());
+        }
+    }
+    if !b.is_empty() {
+        return Err("Unexpected additional parts".into());
+    }
+    Ok(())
+}
+
+pub(super) fn scale_source(input: &[u8], params: &serde_json::Value) -> Result<Vec<u8>> {
+    let factor = params["factor"]
+        .as_f64()
+        .filter(|x| (0.001..=1000.).contains(x) && *x != 1.)
+        .ok_or("Choose a scale from 0.1 to 100000 percent other than 100")?;
+    let original = read(input)?;
+    let bake = params["bake"].as_bool().unwrap_or(false);
+    let bytes = rewrite_models(input, bake, |xml| scale_build(xml, factor, bake))?;
+    verify_scaled(&original, &read(&bytes)?, factor)?;
+    Ok(bytes)
+}
+
+pub(super) fn annotate(input: &[u8], params: &serde_json::Value) -> Result<Vec<u8>> {
+    let key = params["field"].as_str().ok_or("Choose a document field")?;
+    let value = params["value"].as_str().ok_or("Enter text")?;
+    if !matches!(key, "Title" | "Description" | "Designer")
+        || value.trim().is_empty()
+        || value.len() > 16384
+        || value
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+    {
+        return Err("Unsupported document field or value".into());
+    }
+    rewrite_models(input, false, |xml| annotate_xml(xml, key, value))
+}
+
+fn rewrite_models(
+    input: &[u8],
+    all: bool,
+    edit: impl Fn(&[u8]) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(Cursor::new(input))?;
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut seen = HashSet::new();
+    let mut edited = None;
+    for i in 0..archive.len() {
+        let file = archive.by_index(i)?;
+        let name = file.name().to_owned();
+        let normalized = name.to_ascii_lowercase();
+        if file.enclosed_name().is_none()
+            || !seen.insert(normalized.clone())
+            || normalized.contains("_xmlsignatures/")
+            || normalized.ends_with(".psdsxs")
+        {
+            return Err("Cannot edit signed or ambiguous packages".into());
+        }
+        let main = normalized == "3d/3dmodel.model";
+        if main || (all && normalized.ends_with(".model")) {
+            if file.size() > 256 * 1024 * 1024 {
+                return Err("Source model exceeds 256 MiB".into());
+            }
+            let mut xml = Vec::new();
+            let size = file.size();
+            file.take(size + 1).read_to_end(&mut xml)?;
+            if xml.len() as u64 != size {
+                return Err("Source length mismatch".into());
+            }
+            std::str::from_utf8(&xml)?;
+            let output = edit(&xml)?;
+            entry(&mut writer, &name)?;
+            writer.write_all(&output)?;
+            if main {
+                edited = Some((name, output));
+            }
+        } else {
+            writer.raw_copy_file(file)?;
+        }
+    }
+    let (name, xml) = edited.ok_or("Expected 3D/3dmodel.model")?;
+    let result = writer.finish()?.into_inner();
+    let mut check = zip::ZipArchive::new(Cursor::new(&result))?;
+    let mut verified = Vec::new();
+    check.by_name(&name)?.read_to_end(&mut verified)?;
+    if check.len() != archive.len() || verified != xml {
+        return Err("Package verification failed".into());
+    }
+    Ok(result)
+}
+
 pub(super) fn read(bytes: &[u8]) -> Result<Vec<u8>> {
     let data = unpack(bytes, false)?;
     let mut input = data.as_slice();
@@ -464,6 +752,34 @@ mod verification {
     use super::*;
 
     #[test]
+    fn document_field_offsets() -> Result<()> {
+        for prefix in ["", "\u{feff}"] {
+            for (old, attrs) in [
+                ("", ""),
+                (r#"<metadata name="Title"/>"#, ""),
+                (
+                    r#"<metadata name="Title" preserve="1"/>"#,
+                    r#" preserve="1""#,
+                ),
+                (r#"<metadata name="Title">old &amp; new</metadata>"#, ""),
+            ] {
+                let header = format!(
+                    r#"{prefix}<?xml version="1.0"?><model><metadata name="Designer">Zoë</metadata>"#
+                );
+                let tail = "<resources></resources><build/></model>";
+                let input = format!("{header}{old}{tail}");
+                let expected =
+                    format!(r#"{header}<metadata name="Title"{attrs}>A &amp; B</metadata>{tail}"#);
+                assert_eq!(
+                    annotate_xml(input.as_bytes(), "Title", "A & B")?,
+                    expected.as_bytes()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn reject_rescale_and_split_edge() -> Result<()> {
         let points = vec![[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]];
         let meshes = [Mesh {
@@ -474,7 +790,7 @@ mod verification {
             color: None,
         }];
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        three_mf(&meshes, &mut archive)?;
+        three_mf(&meshes, &mut archive, &serde_json::Value::Null)?;
         let bytes = archive.finish()?.into_inner();
         verify(&bytes, &meshes)?;
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;

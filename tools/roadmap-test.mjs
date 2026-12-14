@@ -76,7 +76,7 @@ assert.equal(
   }),
   false,
 );
-console.log('Export, plate, slice, cavity, region, seam, surface and resume checks passed');
+
 
 import { firstContact } from '../src/lib/sweep.js';
 import { accuracy } from '../src/lib/slices.js';
@@ -122,3 +122,35 @@ assert.deepEqual(
   ]),
   { count: 2, mae: 2, bias: 0, mape: 20 },
 );
+
+import { descendants } from '../src/lib/dependencies.js';
+import { calibration } from '../src/lib/slices.js';
+import { modifiers } from '../src/lib/modifiers.js';
+const dep = (sourceId,basedOn)=>({userData:{sourceId,basedOn,recipe:[]}});
+const [root,a,b]=[dep('root'),dep('a','root'),dep('b','a')];
+assert.deepEqual(descendants(root,[b,a,root]),[a,b]);
+root.userData.basedOn='b';
+assert.throws(()=>descendants(root,[b,a,root]),/Cycle/);
+const sized = modifiers['Lock X (mm)'](new T.BoxGeometry().translate(3,0,0),24,2);
+assert.equal(sized.boundingBox.min.x,-3);
+assert.equal(sized.boundingBox.max.x,9);
+assert.equal(parseMoves('G1 X10 F600\n; estimated printing time (normal mode) = 45m 25s\n; estimated printing time (silent mode) = 1h',bed).seconds,2725);
+assert.equal(parseMoves('G1 X10 F600\n; model printing time: 30s; total estimated time: 1m 1s',bed).seconds,61);
+assert.equal(calibration([1,2,100].map(elapsed=>({elapsed,seconds:1,source:'slicer'})),'slicer').factor,2);
+
+import { partition, estimateMemory } from '../src/lib/batch.js';
+const files = Array.from({length:100},(_,i)=>({name:i+'.stl',size:80}));
+assert.deepEqual([1,2,3].flatMap(i=>partition(files,i,3)).map(f=>f.name).sort(),files.map(f=>f.name).sort());
+assert.throws(()=>partition(files,0,2));
+assert.ok(estimateMemory(files[0],cube,100,true).gpu>4000);
+
+import {backup, unpack, reconcile} from '../src/lib/library-backup.js';
+const record={id:'original',path:'private',folder:'private',name:'test',tags:'one',info:'test',size:3,image:'data:image/png;base64,AA==',hash:'a'.repeat(64)};
+const savedLibrary=unpack(await backup([record],null,[]));
+assert.equal(savedLibrary.entries[0].card.path,undefined);
+assert.notEqual(savedLibrary.entries[0].card.id,record.id);
+const replacement={size:3,path:'moved'};
+assert.equal((await reconcile([record],[replacement],async()=>record.hash))[0].path,'moved');
+assert.equal((await reconcile([record],[replacement,replacement],async()=>record.hash)).length,0);
+
+console.log('Roadmap checks passed');

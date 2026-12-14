@@ -9,7 +9,7 @@ import { LightingManager, LIGHTING_PRESETS } from './lib/lighting.js';
 import { BackgroundManager, BackgroundTypes } from './lib/background.js';
 import { takeScreenshot, create360Video, render360Video } from './lib/export.js';
 import { digest } from './lib/revisions.js';
-import { runBatch, prepareBatch, batchHistory } from './lib/batch.js';
+import { partition, runBatch, prepareBatch, batchHistory } from './lib/batch.js';
 import { SceneManager, captureScene, restoreScene } from './lib/scene.js';
 import { PrimitiveTypes, makePrimitive } from './lib/build/primitives.js';
 import { booleanObjects, CSG } from './lib/build/boolean.js';
@@ -48,6 +48,7 @@ import {
 import {
   simplifyGeometry, compactGeometry, reorderGeometry, optimizeGeometry,
 } from './lib/build/meshkernel.js';
+import { exportReview } from './lib/compatibility.js';
 import { export3MF, build3MF } from './lib/threemf-export.js';
 import { installDocumentController } from './lib/document-controller.js';
 import { serializeProject, loadProjectIntoViewer } from './lib/project.js';
@@ -1477,10 +1478,10 @@ $('btn-export-3mf').addEventListener('click', async () => {
   try {
     const objs = viewer.getObjects().filter(obj => obj.visible);
     if (!objs.length) return setStatus($('export-status'), 'Scene is empty', true);
-    const reports=objs.map(o=>o.userData.packageReport).filter(Boolean);
-    if(reports.length && !window.confirm(reports[0]+'\nContinue standard 3MF export?'))return;
+    const review = exportReview(objs, $('keep-3mf-fields').checked);
+    if (review.message && !window.confirm(review.message)) return;
     setStatus($('export-status'), 'Building 3MF…');
-    const res = await export3MF(objs, { mmPerUnit: bedMmPerUnit(), colors: true });
+    const res = await export3MF(objs, { mmPerUnit: bedMmPerUnit(), colors: true, metadata: review.metadata });
     const saved = await saveBytes(res.bytes, 'scene.3mf');
     setStatus($('export-status'), saved
       ? `Exported ${res.objectCount} object(s), ${res.triangleCount.toLocaleString()} triangles → ${saved}`
@@ -2790,8 +2791,11 @@ for(const op of ['save','load'])$('shot-'+op).onclick=async()=>{
   }catch(e){setStatus($('batch-status'),e.message,true);}
 };
 
-function showBatchHistory() {
-  $('batch-history').textContent = batchHistory().map(job => {
+async function showBatchHistory() {
+  let history;
+  try { history = await batchHistory(); }
+  catch (error) { $('batch-history').textContent = 'Cannot read batch history: ' + error; return; }
+  $('batch-history').textContent = history.map(job => {
     const states = Object.values(job.items);
     return [new Date(job.started).toLocaleString(), job.output,
       states.filter(s => s === 'done').length + ' done, ' + states.filter(s => s === 'failed').length + ' failed'].join('\n');
@@ -2829,13 +2833,19 @@ $('btn-batch-run').addEventListener('click', async () => {
     await applyAppearance(batchViewer, batchMaterials, batchLights, batchBackground);
     const videoOptions = videoOptionsFromUI();
     const shots=shotSettings();
-    const job = await prepareBatch(folder, await listModelsInFolder(folder), actions, $('batch-mode').value,
-      [capturePresetState('batch'), videoOptions, batchViewer.importScale,shots]);
+    const worker=+$('batch-worker').value, count=+$('batch-workers').value;
+    const models=partition(await listModelsInFolder(folder),worker,count);
+    const settings=[capturePresetState('batch'), videoOptions, batchViewer.importScale,shots];
+    if (count>1) settings.push({worker,count});
+    const job = await prepareBatch(folder, models, actions, $('batch-mode').value,settings);
     total = job.models.length;
     setStatus($('batch-status'), `Running batch on ${total} model(s)…`);
 
     await runBatch({
-      ...job, folder, shots, maxBytes: Math.max(1,Math.min(2048,+$('batch-limit').value||256))*1048576,
+      ...job, folder, shots,
+      gpuBytes: Math.max(0, Math.min(131072,+$('batch-gpu').value))*1048576,
+      reserveBytes: Math.max(0, Math.min(65536, +$('batch-reserve').value)) * 1048576,
+      maxBytes: Math.max(1,Math.min(2048,+$('batch-limit').value||256))*1048576,
       actions,
       viewer: batchViewer,
       videoOptions,
@@ -2869,7 +2879,7 @@ $('btn-batch-run').addEventListener('click', async () => {
         `Batch complete: ${done - errors}/${total} succeeded, ${errors} failed. Outputs saved in ${job.outputFolder}`);
     }
   } catch (e) {
-    setStatus($('batch-status'), `Batch failed: ${e.message}`, true);
+    setStatus($('batch-status'), `Batch stopped: ${e.message ?? e}`, true);
   } finally {
     btn.disabled = false;
     batchLights?.dispose();

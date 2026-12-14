@@ -53,7 +53,7 @@ function parts(object, mm) {
   const rows = [];
   object.updateWorldMatrix(true, true);
   object.traverse(o => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData.isEdgeOverlay) return;
     const g = o.geometry;
     if (!g.boundingBox) g.computeBoundingBox();
     const size = new Box3().copy(g.boundingBox).applyMatrix4(o.matrixWorld).getSize(new Vector3());

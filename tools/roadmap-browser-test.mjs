@@ -154,6 +154,33 @@ try {
   await edit('mate-angle', '0');
   assert.match(await click('Measure hinge sweep'), /500.000 mm³/);
   assert.equal(await click('Clear collision preview'), '');
+  await page.evaluate(()=>{
+    const {viewer,THREE}=window.__psv;
+    const original=new THREE.Mesh(new THREE.BoxGeometry(10,15,25));
+    original.geometry.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(24*3).fill(0.3),3));
+    viewer.addObject(original,'Chain source',{normalize:false});
+    viewer.setSelected(original);
+    window.chainRoot=original;
+  });
+  await edit('modifier','Lock X (mm)');
+  await edit('amount','30');
+  await click('Add step');
+  assert.match(await click('Create variant · keep original'),/Original hidden/);
+  await page.evaluate(()=>document.getElementById('chain-variant').checked=true);
+  await edit('modifier','Weld (mm)');
+  await edit('amount','0.01');
+  await click('Add step');
+  assert.match(await click('Create variant · keep original'),/Original hidden|paint review/);
+  assert.ok(await page.evaluate(()=>!!window.__psv.viewer.selected.geometry.attributes.color));
+  await page.evaluate(()=>window.__psv.viewer.setSelected(window.chainRoot));
+  assert.match(await click('Preview replacement'), /2 dependent variants/);
+  assert.match(await click('Update selected variants'), /Regenerated 2 variants/);
+  assert.ok(await page.evaluate(()=>{
+    const objects=window.__psv.viewer.getObjects();
+    const [root,middle,last]=objects.slice(-3);
+    return last.visible && !middle.visible && middle.userData.basedOn===root.userData.sourceId &&
+      last.userData.basedOn===middle.userData.sourceId;
+  }));
   assert.deepEqual(errors, []);
   console.log(
     'Verified plate plan, diagnostics, checkpoint reload and restore, region paint and joint calibration',

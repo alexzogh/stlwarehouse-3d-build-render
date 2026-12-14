@@ -1,13 +1,13 @@
+import * as T from 'three';
+import { eachMesh } from './build/meshops.js';
+import { $, value, profile, margin } from './plates.js';
+
 export function calibration(history, source) {
   const ratios = history.filter(h=>h.source===source).map(h=>h.elapsed/h.seconds)
     .filter(n=>Number.isFinite(n) && n>0).sort((a,b)=>a-b);
   const n = ratios.length;
   return {count:n, factor:n ? (ratios[(n-1)>>1]+ratios[n>>1])/2 : 1};
 }
-
-import * as T from 'three';
-import { eachMesh } from './build/meshops.js';
-import { $, value, profile, margin } from './plates.js';
 
 // Text-only inspector. Never forward commands to a device.
 export function accuracy(history) {

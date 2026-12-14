@@ -1,3 +1,4 @@
+import {installBackup,reconcile} from './library-backup.js';
 import { unzipSync } from 'fflate';
 import { desktopEngine, runEngine } from './engine.js';
 import { invoke } from '@tauri-apps/api/core';
@@ -22,6 +23,7 @@ export function installLibrary(
   {
     viewer,
     projectBytes,
+    saveBytes,
     restoreProject,
     sceneManager,
     activateSection,
@@ -79,6 +81,7 @@ export function installLibrary(
             activateSection('build');
             return;
           }
+          if(card.hash)throw Error('Reconnect the external folder by SHA-256 first');
           const data = await read('projects', card.id);
           await restoreProject(data, 'Open library scene');
           activateSection('build');
@@ -92,6 +95,9 @@ export function installLibrary(
     if (!container.childElementCount)
       container.textContent = cards.length ? 'No matching projects' : 'Save a scene to browse it here.';
   }
+  let refreshQueries=()=>{};
+  installBackup({search,db,read,saveBytes,run,list,refreshQueries:()=>refreshQueries(),
+    choose:desktopEngine()?pickFolder:null,models:listModelsInFolder,digest:path=>invoke('file_digest',{path})});
   $('catalog').onclick = () =>
     run(async () => {
       if (!viewer.getObjects().length) throw Error('Open a model first');
@@ -156,6 +162,8 @@ export function installLibrary(
       });
       entries.textContent = names.join('\n') + (names.length === 500 ? '\nFirst 500 entries' : '');
     });
+  const refreshCards=list;
+  const refreshCard=update;
   if (inTauri) {
     if (desktopEngine()) {
       const browser = document.createElement('details');
@@ -169,7 +177,7 @@ export function installLibrary(
        <input type="search" placeholder="Filter model paths" aria-label="Filter model paths">
        <select aria-label="Model format" data-format>
         <option value="">All formats</option><option value="stl">STL</option>
-        <option value="3mf">3MF</option><option value="obj">OBJ</option><option value="glb">GLB</option>
+        <option value="zip">ZIP</option><option value="3mf">3MF</option><option value="obj">OBJ</option><option value="glb">GLB</option>
        </select>
        <label>Minimum MiB<input type="number" min="0" step="any" data-min></label>
        <label>Maximum MiB<input type="number" min="0" step="any" data-max></label>
@@ -195,6 +203,7 @@ export function installLibrary(
         searches.value = selected;
         removeSearch.disabled = !searches.value;
       };
+      refreshQueries=renderSearches;
       renderSearches();
       saveSearch.onclick = () => run(async () => {
         const name = prompt('Name this search. It can be used in any indexed folder.')?.trim();
@@ -219,13 +228,118 @@ export function installLibrary(
         offset = 0;
         run(showPage);
       };
+      const watch = document.createElement('button'), preview = document.createElement('button');
+      watch.className = preview.className = 'btn';
+      watch.textContent = 'Watch selected folder';
+      preview.textContent = 'Index ZIPs and build previews on page';
+      browser.append(watch,preview);
+      const resetSimilar=document.createElement('button');
+      resetSimilar.className='btn';
+      resetSimilar.textContent='Clear shape filter';
+      resetSimilar.hidden=true;
+      browser.append(resetSimilar);
+      let similarTo=null;
+      resetSimilar.onclick=()=>{
+        similarTo=null;
+        resetSimilar.hidden=true;
+        offset=0;
+        run(showPage);
+      };
+      async function reconnectMoved(folder) {
+        const cards=(await read('cards')).filter(c=>c.folder===folder && c.hash);
+        if(!cards.length)return;
+        const files=await listModelsInFolder(folder);
+        const paths=new Set(files.map(m=>m.path));
+        const missing=cards.filter(c=>!paths.has(c.path));
+        if(!missing.length)return;
+        const moved=await reconcile(missing,files,path=>invoke('file_digest',{path}));
+        for (const card of moved)await refreshCard(card,null,false);
+        if(moved.length)await refreshCards();
+      }
+      let activeRoot, polling, visible=[];
+      watch.onclick=()=>run(async()=>{
+        if (activeRoot) {
+          await invoke('catalog_watch',{action:'stop',folder:activeRoot});
+          activeRoot=null;
+          clearInterval(polling);
+          watch.textContent='Watch selected folder';
+          return;
+        }
+        if(!roots.value) throw Error('Select an indexed folder first');
+        await invoke('catalog_watch',{action:'start',folder:roots.value});
+        activeRoot=roots.value;
+        watch.textContent='Stop watching '+activeRoot;
+        let busy=false, retry=false;
+        polling=setInterval(async()=>{
+          if(busy || scanTree.disabled || !activeRoot) return;
+          busy=true;
+          const folder=activeRoot;
+          try {
+            if(retry || await invoke('catalog_watch',{action:'poll',folder})){
+              await invoke('catalog_scan',{folder});
+              await reconnectMoved(folder);
+              if(browser.open) await showPage();
+              retry=false;
+            }
+          } catch(e) {
+            retry=true;
+            status.textContent='Snapshot retained · '+String(e);
+          } finally {busy=false}
+        },5000);
+      });
+      preview.onclick=()=>run(async()=>{
+        const request=requestId;
+        preview.disabled=true;
+        let failed=0;
+        try {
+          for (const row of visible) {
+            if(request!==requestId || !browser.open)break;
+            if(row.image || !/\.(stl|3mf|zip)$/i.test(row.path))continue;
+            status.textContent='Indexing '+row.path.split(/[\\/]/).at(-1);
+            try {await invoke(/\.zip$/i.test(row.path)?'archive_models':'catalog_preview',{path:row.path})}
+            catch {failed++}
+          }
+          if(request===requestId) {
+            await showPage();
+            if(failed)status.textContent+=' · '+failed+' previews or archives skipped';
+          }
+        } finally {preview.disabled=false}
+      });
+      async function browseZip(path,button) {
+        if(button.nextElementSibling?.dataset.members){button.nextElementSibling.remove();return}
+        const rows=await invoke('archive_models',{path});
+        const host=document.createElement('div');
+        host.dataset.members='true';
+        const filter=document.createElement('input'), items=document.createElement('div');
+        filter.placeholder=rows.length+' models · filter archive';
+        host.append(filter,items);
+        filter.oninput=()=>{
+          items.replaceChildren();
+          for(const {name,index} of rows.filter(r=>r.name.toLowerCase().includes(filter.value.toLowerCase())).slice(0,100)){
+            const open=document.createElement('button');
+            open.className='btn';
+            open.textContent=name;
+            open.onclick=()=>run(async()=>{
+              const bytes=await invoke('archive_open',{path,index,name});
+              const {object}=await viewer.parseModelData(new Uint8Array(bytes).buffer,name);
+              sceneManager.mutate(()=>viewer.addObject(object,name,{select:true}),'Import archive model');
+              viewer.fitCamera();
+              activateSection('build');
+            });
+            items.append(open);
+          }
+        };
+        filter.oninput();
+        button.after(host);
+        return 'Showing up to 100 matches. Filter to narrow results.';
+      }
       let offset = 0,
         requestId = 0,
         timeout;
       async function showPage(folder = roots.value) {
         const n = ++requestId;
         const filters = {
-          format: format.value, minBytes: Math.ceil(Number(minimum.value) * 1048576),
+          similarTo, format: format.value, minBytes: Math.ceil(Number(minimum.value) * 1048576),
           maxBytes: maximum.value === '' ? null : Math.floor(Number(maximum.value) * 1048576),
         };
         if (!minimum.checkValidity() || !maximum.checkValidity() ||
@@ -248,18 +362,40 @@ export function installLibrary(
         prev.disabled = !offset;
         next.disabled = offset + result.rows.length >= result.total;
         list.replaceChildren();
+        visible=result.rows;
         for (const row of result.rows) {
           const button = document.createElement('button');
           button.className = 'library-card';
           button.title = row.path;
           button.textContent =
             row.path.split(/[\\\\/]/).at(-1) + ' · ' + (row.size / 1048576).toFixed(2) + ' MiB';
+          if(row.image){
+            const img=new Image();
+            img.src='data:image/png;base64,'+row.image;
+            img.alt='';
+            button.prepend(img);
+            if(row.similar>1)button.append(' · '+row.similar+' similar shapes (including this one)');
+          }
           button.onclick = () =>
             run(async () => {
+              if(/\.zip$/i.test(row.path))return browseZip(row.path,button);
               await loadModelFromPath(row.path);
               activateSection('build');
             });
           list.append(button);
+          if(row.similar>1 && !similarTo){
+            const related=document.createElement('button');
+            related.className='btn';
+            related.textContent='Compare similar shapes';
+            related.onclick=()=>{
+              similarTo=row.path;
+              resetSimilar.hidden=false;
+              field.value=format.value=minimum.value=maximum.value=searches.value='';
+              offset=0;
+              run(()=>showPage(''));
+            };
+            list.append(related);
+          }
         }
       }
       async function update(folder, remove = false) {
@@ -270,7 +406,9 @@ export function installLibrary(
           format.disabled = minimum.disabled = maximum.disabled = searches.disabled = prev.disabled = next.disabled = true;
         status.textContent = remove ? 'Removing index…' : 'Indexing model paths locally…';
         try {
+          if(remove && activeRoot===folder) watch.click();
           await invoke(remove ? 'catalog_forget' : 'catalog_scan', { folder });
+          if(!remove)await reconnectMoved(folder);
           offset = 0;
           await showPage(remove ? '' : folder);
         } catch (error) {

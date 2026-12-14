@@ -9,3 +9,4 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --featu
 npm.cmd run test:engine
 cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol --example webview-check
 node tools/desktop-test.mjs --release
+node tools/restart-test.mjs --release

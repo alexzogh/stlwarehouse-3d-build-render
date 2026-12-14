@@ -76,7 +76,7 @@ assert.equal(
   }),
   false,
 );
-console.log('Export, plate, slice, cavity, region, seam, surface and resume checks passed');
+
 
 import { firstContact } from '../src/lib/sweep.js';
 import { accuracy } from '../src/lib/slices.js';
@@ -143,3 +143,14 @@ const files = Array.from({length:100},(_,i)=>({name:i+'.stl',size:80}));
 assert.deepEqual([1,2,3].flatMap(i=>partition(files,i,3)).map(f=>f.name).sort(),files.map(f=>f.name).sort());
 assert.throws(()=>partition(files,0,2));
 assert.ok(estimateMemory(files[0],cube,100,true).gpu>4000);
+
+import {backup, unpack, reconcile} from '../src/lib/library-backup.js';
+const record={id:'original',path:'private',folder:'private',name:'test',tags:'one',info:'test',size:3,image:'data:image/png;base64,AA==',hash:'a'.repeat(64)};
+const savedLibrary=unpack(await backup([record],null,[]));
+assert.equal(savedLibrary.entries[0].card.path,undefined);
+assert.notEqual(savedLibrary.entries[0].card.id,record.id);
+const replacement={size:3,path:'moved'};
+assert.equal((await reconcile([record],[replacement],async()=>record.hash))[0].path,'moved');
+assert.equal((await reconcile([record],[replacement,replacement],async()=>record.hash)).length,0);
+
+console.log('Roadmap checks passed');

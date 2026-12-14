@@ -85,6 +85,7 @@ try {
     else assert.deepEqual(inflated[name],value);
   }
   const project = parseProjectZip(zipped);
+  assert.equal(Buffer.from(run('thumbnail-stl',{files:{input:stl}})).readUInt32BE(16),128);
   const attributes = new Float32Array(new Uint8Array(run('read-stl',{files:{input:stl}})).buffer);
   assert.deepEqual(attributes.subarray(0,108),geo.attributes.position.array);
   assert.deepEqual(attributes.subarray(108),geo.attributes.normal.array);
@@ -97,6 +98,7 @@ try {
     const xml = strFromU8(unzipSync(archive)['3D/3dmodel.model']);
     const extras = { ...unzipSync(archive), 'Metadata/project_settings.config':strToU8('{"filament":"red"}') };
     const change = (files,field) => ({files:{input:zipSync(files)},params:{field,value:'B & <C>'}});
+    assert.equal(Buffer.from(run('thumbnail-3mf',{files:{input:archive}})).readUInt32BE(20),128);
     const scaled = unzipSync(run('scale-source-3mf',{files:{input:zipSync(extras)},params:{factor:1.5}}));
     const scaledXml=strFromU8(scaled['3D/3dmodel.model']);
     assert.equal(scaledXml.split('<build>')[0],xml.split('<build>')[0]);

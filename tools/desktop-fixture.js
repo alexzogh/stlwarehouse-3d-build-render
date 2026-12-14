@@ -166,6 +166,9 @@
       if (index.total !== 3) throw Error('Native catalog returned '+index.total+' files');
       const scoped = await send('catalog_page',{query:'part',offset:0,root:input});
       if (scoped.total !== 3 || !scoped.roots.some(r => r.path === input)) throw Error('Folder snapshot missing');
+      await send('catalog_preview',{path:scoped.rows[0].path});
+      const cached = await send('catalog_page',{query:'part',offset:0,root:input});
+      if (!cached.rows[0].image?.startsWith('iVBOR') || cached.rows[0].similar!==1) throw Error('Preview cache missing');
       const filtered = await send('catalog_page',{query:'',offset:0,filters:{format:'3mf'}});
       if (filtered.total !== 0) throw Error('Format filter ignored');
       const library = document.querySelector('[data-format]').closest('details');

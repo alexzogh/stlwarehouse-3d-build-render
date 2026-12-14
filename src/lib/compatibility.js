@@ -1,3 +1,4 @@
+import { Box3, Vector3 } from 'three';
 import { desktopEngine, runEngine } from './engine.js';
 import { unzipSync, strFromU8 } from 'fflate';
 
@@ -46,6 +47,21 @@ export function exportReview(objects, include) {
     'Use Save original 3MF without edits for an unchanged package. Continue standard export?'
   ].join('\n');
   return {metadata, message: imported.length ? message : ''};
+}
+
+function parts(object, mm) {
+  const rows = [];
+  object.updateWorldMatrix(true, true);
+  object.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const size = new Box3().copy(g.boundingBox).applyMatrix4(o.matrixWorld).getSize(new Vector3());
+    rows.push((o.name || 'Part '+(rows.length+1)).slice(0,80)+' · '+(g.index || g.attributes.position).count/3+
+      ' faces · '+size.multiplyScalar(mm).toArray().map(x=>+x.toFixed(3)).join(' × ')+' mm bounds · '+
+      (g.attributes.color?'vertex colors':'material')+(g.attributes.uv?' · UV omitted':''));
+  });
+  return rows;
 }
 
 export function notePackage(object, bytes) {
@@ -98,10 +114,11 @@ export function notePackage(object, bytes) {
     (extras.slice(0, 10).join(', ') || 'none') +
     '\nStandard export flattens components and omits vendor settings, proprietary paint and filament mappings. Save the original package to preserve them without edits.';
   object.userData.packageReport = report;
+  object.userData.importParts = parts(object, 1);
   packages.set(object, bytes);
   return object;
 }
-export function installCompatibility({ saveBytes }, { section, action, selected }) {
+export function installCompatibility({ saveBytes, bedMmPerUnit }, { section, action, selected }) {
   const panel = section(['print', 'build'], '3MF compatibility');
   action(
     panel,
@@ -112,6 +129,16 @@ export function installCompatibility({ saveBytes }, { section, action, selected 
     const bytes = packages.get(selected());
     if (!bytes) throw Error('Reopen the original 3MF to copy the vendor package');
     if (await saveBytes(bytes, 'original.3mf')) return 'Original package copied without scene edits';
+  });
+  if (!panel) return;
+  const detail = document.createElement('pre');
+  detail.style.cssText='white-space:pre-wrap;overflow:auto;max-height:16rem';
+  panel.append(detail);
+  action(panel, 'Compare standard export parts', () => {
+    const o = selected(), before = o.userData.importParts || [], after = parts(o,bedMmPerUnit());
+    detail.textContent = Array.from({length: Math.max(before.length,after.length)}, (_,i) =>
+      '#'+(i+1)+' Source  '+(before[i] || 'unavailable')+'\n   Scene  '+(after[i] || 'removed')).join('\n\n');
+    return 'By traversal order. Rotated bounds are approximate. Standard export flattens parts and drops vendor data.';
   });
   if (desktopEngine()) {
     panel.insertAdjacentHTML('beforeend',
@@ -126,6 +153,15 @@ export function installCompatibility({ saveBytes }, { section, action, selected 
       if (!value) throw Error('Enter the replacement text');
       const {bytes} = await runEngine('annotate-3mf',{files:{input},params:{field,value}});
       if (await saveBytes(bytes, 'annotated.3mf')) return 'Source copy saved with updated ' + field;
+    });
+    panel.insertAdjacentHTML('beforeend','<label>Original build scale (%)<input type="number" min="0.1" max="100000" step="any" id="source-scale" value="125"></label>');
+    action(panel, 'Save resized vendor 3MF', async () => {
+      const input = packages.get(selected());
+      if (!input) throw Error('Reopen the original 3MF first');
+      const factor = panel.querySelector('#source-scale').valueAsNumber / 100;
+      if (!confirm('Scale original parts and placements about the package origin? Scene edits are excluded. Vendor settings and previews stay unchanged. Check plate placement and re-slice before printing.')) return;
+      const {bytes} = await runEngine('scale-source-3mf',{files:{input},params:{factor}});
+      if (await saveBytes(bytes, 'resized.3mf')) return 'Verified scaled geometry and imported colors';
     });
   }
 }

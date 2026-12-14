@@ -97,6 +97,12 @@ try {
     const xml = strFromU8(unzipSync(archive)['3D/3dmodel.model']);
     const extras = { ...unzipSync(archive), 'Metadata/project_settings.config':strToU8('{"filament":"red"}') };
     const change = (files,field) => ({files:{input:zipSync(files)},params:{field,value:'B & <C>'}});
+    const scaled = unzipSync(run('scale-source-3mf',{files:{input:zipSync(extras)},params:{factor:1.5}}));
+    const scaledXml=strFromU8(scaled['3D/3dmodel.model']);
+    assert.equal(scaledXml.split('<build>')[0],xml.split('<build>')[0]);
+    assert.match(scaledXml,/transform="1.5 0 0 0 1.5 0 0 0 1.5 0 0 0"/);
+    assert.equal(strFromU8(scaled['Metadata/project_settings.config']),'{"filament":"red"}');
+    rejects(enginePacket('scale-source-3mf',{files:{input:archive},params:{factor:-1}}).packet,/scale/);
     const annotated = unzipSync(run('annotate-3mf', change(extras,'Title')));
     assert.equal(strFromU8(annotated['3D/3dmodel.model']),xml.replace('A &amp; B &lt;prototype&gt;','B &amp; &lt;C&gt;'));
     assert.equal(strFromU8(annotated['Metadata/project_settings.config']),'{"filament":"red"}');

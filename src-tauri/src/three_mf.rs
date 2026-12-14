@@ -459,8 +459,124 @@ fn annotate_xml(xml: &[u8], key: &str, value: &str) -> Result<Vec<u8>> {
     Ok([&xml[..start], text.as_bytes(), &xml[end..]].concat())
 }
 
+// Keep triangle order, paint, object IDs and component references intact.
+// Only the top-level build matrices change. Scale about the package origin.
+fn scale_build(xml: &[u8], factor: f64) -> Result<Vec<u8>> {
+    let body = xml.strip_prefix(b"\xef\xbb\xbf").unwrap_or(xml);
+    let offset = xml.len() - body.len();
+    let mut reader = Reader::from_reader(body);
+    let mut out = Vec::with_capacity(xml.len());
+    let mut cursor = 0;
+    let mut depth = 0usize;
+    let mut build = false;
+    loop {
+        let before = offset + reader.buffer_position() as usize;
+        let event = reader.read_event()?;
+        match &event {
+            Event::Start(tag) | Event::Empty(tag) => {
+                if depth == 1 && tag.name().as_ref() == b"build" {
+                    build = matches!(event, Event::Start(_));
+                }
+                if depth == 2 && build && tag.name().as_ref() == b"item" {
+                    let mut matrix = ID;
+                    if let Some(t) = attribute(tag, b"transform")? {
+                        let values = t
+                            .split_whitespace()
+                            .map(str::parse::<f64>)
+                            .collect::<std::result::Result<Vec<_>, _>>()?;
+                        if values.len() != 12 {
+                            return Err("Invalid build transform".into());
+                        }
+                        matrix.copy_from_slice(&values);
+                    }
+                    let values = matrix.map(|v| v * factor);
+                    if !values.iter().all(|v| v.is_finite()) {
+                        return Err("Invalid scale".into());
+                    }
+                    let text = values.map(|v| v.to_string()).join(" ");
+                    let mut edited = tag.to_owned();
+                    edited.clear_attributes();
+                    for attr in tag.attributes() {
+                        let attr = attr?;
+                        if attr.key.as_ref() != b"transform" {
+                            edited.push_attribute(attr);
+                        }
+                    }
+                    edited.push_attribute(("transform", text.as_str()));
+                    out.extend_from_slice(&xml[cursor..before]);
+                    let mut writer = quick_xml::Writer::new(&mut out);
+                    writer.write_event(if matches!(event, Event::Empty(_)) {
+                        Event::Empty(edited)
+                    } else {
+                        Event::Start(edited)
+                    })?;
+                    cursor = offset + reader.buffer_position() as usize;
+                }
+                if matches!(event, Event::Start(_)) {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => {
+                depth = depth.checked_sub(1).ok_or("Unexpected XML closing tag")?;
+                if depth == 1 {
+                    build = false;
+                }
+            }
+            Event::DocType(_) => return Err("Unsupported XML document type".into()),
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if cursor == 0 {
+        return Err("No supported 3MF build items".into());
+    }
+    out.extend_from_slice(&xml[cursor..]);
+    Ok(out)
+}
+
+fn verify_scaled(before: &[u8], after: &[u8], factor: f64) -> Result<()> {
+    let (mut a, mut b) = (before, after);
+    while !a.is_empty() {
+        let size = u32::from_le_bytes(take(&mut a, 4)?.try_into()?) as usize;
+        if take(&mut b, 4)? != (size as u32).to_le_bytes() {
+            return Err("Part changed".into());
+        }
+        let header = take(&mut a, size.next_multiple_of(4))?;
+        if take(&mut b, header.len())? != header {
+            return Err("Part identity changed".into());
+        }
+        let (_, n, paint): (String, usize, bool) = serde_json::from_slice(&header[..size])?;
+        for _ in 0..3 * n {
+            let expected = f32::from_le_bytes(take(&mut a, 4)?.try_into()?) as f64 * factor;
+            let actual = f32::from_le_bytes(take(&mut b, 4)?.try_into()?) as f64;
+            if !actual.is_finite()
+                || !expected.is_finite()
+                || (actual - expected).abs() > 1e-5_f64.max(expected.abs() * 3e-7)
+            {
+                return Err("Position changed outside requested scale".into());
+            }
+        }
+        if paint && take(&mut a, n * 12)? != take(&mut b, n * 12)? {
+            return Err("Paint changed".into());
+        }
+    }
+    if !b.is_empty() {
+        return Err("Unexpected additional parts".into());
+    }
+    Ok(())
+}
+
+pub(super) fn scale_source(input: &[u8], params: &serde_json::Value) -> Result<Vec<u8>> {
+    let factor = params["factor"]
+        .as_f64()
+        .filter(|x| (0.001..=1000.).contains(x) && *x != 1.)
+        .ok_or("Choose a scale from 0.1 to 100000 percent other than 100")?;
+    let bytes = rewrite_root(input, |xml| scale_build(xml, factor))?;
+    verify_scaled(&read(input)?, &read(&bytes)?, factor)?;
+    Ok(bytes)
+}
+
 pub(super) fn annotate(input: &[u8], params: &serde_json::Value) -> Result<Vec<u8>> {
-    use std::io::Read;
     let key = params["field"].as_str().ok_or("Choose a document field")?;
     let value = params["value"].as_str().ok_or("Enter text")?;
     if !matches!(key, "Title" | "Description" | "Designer")
@@ -472,6 +588,11 @@ pub(super) fn annotate(input: &[u8], params: &serde_json::Value) -> Result<Vec<u
     {
         return Err("Unsupported document field or value".into());
     }
+    rewrite_root(input, |xml| annotate_xml(xml, key, value))
+}
+
+fn rewrite_root(input: &[u8], edit: impl Fn(&[u8]) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    use std::io::Read;
     let mut archive = zip::ZipArchive::new(Cursor::new(input))?;
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     let mut seen = HashSet::new();
@@ -498,7 +619,7 @@ pub(super) fn annotate(input: &[u8], params: &serde_json::Value) -> Result<Vec<u
                 return Err("Source length mismatch".into());
             }
             std::str::from_utf8(&xml)?;
-            let output = annotate_xml(&xml, key, value)?;
+            let output = edit(&xml)?;
             entry(&mut writer, &name)?;
             writer.write_all(&output)?;
             edited = Some((name, output));

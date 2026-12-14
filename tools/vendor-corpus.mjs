@@ -79,6 +79,14 @@ try {
       }
       assert.ok(run('read-3mf',{files:{input:annotated}}).equals(run('read-3mf',{files:{input:data}})));
       result.annotation = true;
+      const scaled = entries(run('scale-source-3mf',{files:{input:data},params:{factor:1.25}}));
+      assert.deepEqual(Object.keys(scaled).sort(), Object.keys(before).sort());
+      for (const [path, bytes] of Object.entries(before)) {
+        if (path.toLowerCase()==='3d/3dmodel.model')
+          assert.ok(strFromU8(bytes).split('<build')[0]===strFromU8(scaled[path]).split('<build')[0]);
+        else assert.ok(Buffer.from(bytes).equals(scaled[path]));
+      }
+      result.scaled = true;
       result.report = original.userData.packageReport.split('\n')[0];
       const out = run('3mf', packageOptions(original.children));
       const roundtrip = reopen(out);

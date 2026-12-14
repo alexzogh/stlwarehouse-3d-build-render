@@ -19,7 +19,12 @@ export async function buildVariant(source, steps, mm) {
   }
   const native = desktopEngine();
   const useNative = step => native && nativeSteps.has(step.type);
+  const meshes = [];
+  source.traverse(o=>{if(o.isMesh && !o.userData.isEdgeOverlay) meshes.push(o)});
+  const single = meshes.length===1 ? meshes[0] : null;
   let geometry = materialize(source);
+  if (single?.geometry.attributes.uv) geometry.setAttribute('uv',single.geometry.attributes.uv.clone());
+  let reviewFaces = 0;
   let worker, rejectJob, cancelled = false;
   const onCancel = () => {
     cancelled = true;
@@ -31,6 +36,8 @@ export async function buildVariant(source, steps, mm) {
     for (let i = 0; i < active.length;) {
       const {type,value} = active[i];
       let next;
+      const preserve = geometry.attributes.color || geometry.attributes.uv;
+      const reference = preserve && /Weld|Hollow|shell|Rebuild|Repair/i.test(type) ? geometry.clone() : null;
       if (useNative(active[i])) {
         if (type === 'Weld (mm)') {
           next = (await reindex(geometry,'repair',{tolerance:value/mm})).result;
@@ -43,7 +50,8 @@ export async function buildVariant(source, steps, mm) {
         i++;
       } else {
         const start = i;
-        while (i < active.length && !useNative(active[i])) i++;
+        if (preserve) i++;
+        else while (i < active.length && !useNative(active[i])) i++;
         const group = active.slice(start,i).map(step => ({...step,enabled:true}));
         const mesh = packGeometry(geometry);
         worker ||= new Worker(new URL('./modifier-worker.js',import.meta.url),{type:'module'});
@@ -60,11 +68,30 @@ export async function buildVariant(source, steps, mm) {
         rejectJob = null;
       }
       geometry.dispose();
+      if (reference) {
+        const before = packGeometry(reference), mesh = packGeometry(next);
+        worker ||= new Worker(new URL('./modifier-worker.js',import.meta.url),{type:'module'});
+        const mapped = await new Promise((resolve,reject)=>{
+          rejectJob = reject;
+          worker.onerror = event=>reject(Error(event.message));
+          worker.onmessage = ({data})=>data.error ? reject(Error(data.error)) : resolve(data);
+          worker.postMessage({mesh, reference:before, mm},[...transferList(before),...transferList(mesh)]);
+        });
+        rejectJob = null;
+        reference.dispose();
+        next.dispose();
+        reviewFaces += mapped.review;
+        next = unpackGeometry(mapped.result);
+      }
       geometry = next;
       if (cancelled) throw Error('Cancelled');
       setProgress(i / active.length);
     }
-    return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+    const result = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+      vertexColors:!!geometry.attributes.color, map:geometry.attributes.uv ? single?.material?.map || null : null
+    }));
+    result.userData.reviewFaces = reviewFaces;
+    return result;
   } catch (error) {
     geometry.dispose();
     throw error;

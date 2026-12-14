@@ -1,3 +1,4 @@
+import { descendants } from './dependencies.js';
 import * as T from 'three';
 import { zipSync, unzipSync } from 'fflate';
 import { $, value } from './plates.js';
@@ -219,18 +220,14 @@ export function installRevisions(context, { section, action, selected }) {
     parent.quaternion.copy(source.quaternion);
     const center = new T.Box3().setFromObject(source, true).getCenter(new T.Vector3());
     parent.position.copy(viewer.model.worldToLocal(center));
-    const deps = viewer
-      .getObjects()
-      .filter(
-        (o) =>
-          o.userData.recipe && source.userData.sourceId && o.userData.basedOn === source.userData.sourceId,
-      );
+    const deps = descendants(source, viewer.getObjects());
+    const names = new Map([source,...deps].map(o=>[o.userData.sourceId,o.name]));
     const choices = deps.map((o) => {
       const label = document.createElement('label'),
         input = document.createElement('input');
       input.type = 'checkbox';
       input.checked = true;
-      label.append(input, o.name);
+      label.append(input, names.get(o.userData.basedOn)+' → '+o.name);
       list.append(label);
       return { o, input };
     });
@@ -257,21 +254,27 @@ export function installRevisions(context, { section, action, selected }) {
     root.matrix.copy(viewer.model.matrixWorld);
     root.add(parent);
     root.updateMatrixWorld(true);
+    const rebuilt = new Map([[source.userData.sourceId,parent]]);
     for (const { o, input } of choices) {
       if (!input.checked) continue;
       if (o.userData.locked || !viewer.getObjects().includes(o)) throw Error('Dependent variant unavailable');
       const recipe = structuredClone(o.userData.recipe);
-      const mesh = await buildVariant(parent, recipe, bedMmPerUnit());
-      mesh.userData = { ...mesh.userData, basedOn, recipe };
-      updates.push([o, toRootLocal(mesh)]);
+      const base = rebuilt.get(o.userData.basedOn);
+      if (!base) throw Error('Select the parent of '+o.name+' too');
+      const mesh = await buildVariant(base, recipe, bedMmPerUnit());
+      mesh.userData = { ...mesh.userData, basedOn:base.userData.sourceId, sourceId:crypto.randomUUID(), recipe };
+      rebuilt.set(o.userData.sourceId,mesh);
+      updates.push([o, mesh]);
     }
     sceneManager.mutate(() => {
       source.visible = false;
       viewer.addObject(parent, file.name, { normalize: false });
       parent.visible = !updates.length;
       for (const [o, mesh] of updates) {
+        const visible = o.visible;
         o.visible = false;
-        viewer.addObject(mesh, o.name, { normalize: false });
+        viewer.addObject(toRootLocal(mesh), o.name, { normalize: false });
+        mesh.visible = visible || !updates.some(([child])=>child.userData.basedOn===o.userData.sourceId);
       }
     }, 'Update linked models');
     stage = null;

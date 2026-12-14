@@ -1,0 +1,44 @@
+name: macOS arm64 qualification
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check native build tools
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          cmake --version
+          rustup target add aarch64-apple-darwin
+          rustup component add clippy
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --lib --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - name: Check macOS Rust code
+        # Suppress two Rust 1.100 lints triggered by existing shared engine code.
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features custom-protocol -- -D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::unnecessary_sort_by
+      - run: cargo build --examples --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - run: node tools/engine-test.mjs --debug
+      - run: node tools/solid-test.mjs --debug
+        env:
+          TEST_SDF: "1"
+      - name: Build and check the macOS packages
+        run: |
+          npm run tauri -- build --ci --no-sign
+          app="src-tauri/target/release/bundle/macos/STLWarehouse Studio.app"
+          binary="$app/Contents/MacOS/stlwarehouse-build-render"
+          test "$(lipo -archs "$binary")" = arm64
+          /usr/libexec/PlistBuddy -c 'Print CFBundleDocumentTypes:0:CFBundleTypeExtensions:0' "$app/Contents/Info.plist" | grep -Fx swh
+          for image in src-tauri/target/release/bundle/dmg/*.dmg; do hdiutil verify "$image"; done

@@ -135,6 +135,8 @@ The browser preview uses JavaScript alternatives for many geometry operations. U
 
 ## Build from source
 
+See the [Apple Silicon development build and qualification notes](docs/macos-qualification.md) for macOS source builds.
+
 To build for Windows, install Git, Node.js 24 with npm, Rust with the MSVC toolchain, Visual Studio C++ Build Tools with the Windows SDK, CMake, and the WebView2 Runtime. A clean build needs network access for dependencies, including the pinned Manifold sources.
 
 Run these commands in PowerShell from a directory where you want a new checkout. If you already have the repository checked out, start at `npm ci` in the root of the repository.

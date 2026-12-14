@@ -2038,6 +2038,7 @@
                 </select>
               </label>
               <label class="field">Maximum input MiB<input type="number" id="batch-limit" min="1" max="2048" value="256"></label>
+              <label class="field" title="Desktop checks available system RAM before loading each file. Zero disables the check.">RAM reserve MiB<input type="number" id="batch-reserve" min="0" max="65536" step="128" value="512"></label>
               <details><summary>Product shot list</summary>
                 <label><input type="checkbox" id="shot-enabled"> Use for image batches</label>
                 <label class="field">Views<input id="shot-views" value="iso, front, right, top"></label>

@@ -184,7 +184,7 @@ export function installLibrary(
         if (n !== requestId) return;
         roots.replaceChildren(new Option('All saved folders', ''));
         for (const row of result.roots) {
-          roots.add(new Option(row.path + ' · ' + new Date(row.time * 1000).toLocaleString(), row.path));
+          roots.add(new Option(row.path + ' Â· ' + new Date(row.time * 1000).toLocaleString(), row.path));
         }
         roots.value = folder;
         refresh.disabled = forget.disabled = !roots.value;
@@ -213,14 +213,14 @@ export function installLibrary(
         clearTimeout(timeout);
         scanTree.disabled = refresh.disabled = forget.disabled = roots.disabled = field.disabled =
           prev.disabled = next.disabled = true;
-        status.textContent = remove ? 'Removing index…' : 'Indexing model paths locally…';
+        status.textContent = remove ? 'Removing indexâ€¦' : 'Indexing model paths locallyâ€¦';
         try {
           await invoke(remove ? 'catalog_forget' : 'catalog_scan', { folder });
           offset = 0;
           await showPage(remove ? '' : folder);
         } catch (error) {
           await showPage();
-          status.textContent = String(error) + ' · ' + status.textContent;
+          status.textContent = String(error) + ' Â· ' + status.textContent;
         } finally {
           scanTree.disabled = roots.disabled = field.disabled = false;
           refresh.disabled = forget.disabled = !roots.value;

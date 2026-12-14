@@ -28,7 +28,14 @@ export const BatchActionLabels = {
 //   onModelError(model, index, total, error)
 //   signal      - AbortSignal to cancel the batch
 const historyKey = 'studio.batch.v1';
-export function batchHistory() {
+export async function batchHistory() {
+  if (desktopEngine()) {
+    const saved = await invoke('queue_load', {});
+    if (saved.length >= 8) return saved;
+    const ids = new Set(saved.map(job => job.output));
+    const legacy = JSON.parse(localStorage.getItem(historyKey) || '[]');
+    return [...saved, ...legacy.filter(job => !ids.has(job.output))].slice(0, 8);
+  }
   return JSON.parse(localStorage.getItem(historyKey) || '[]');
 }
 
@@ -44,7 +51,7 @@ export async function intact(proof, path, hashFile) {
 }
 
 export async function prepareBatch(folder, models, actions, mode, settings) {
-  const history = batchHistory();
+  const history = await batchHistory();
   const key = JSON.stringify([folder, actions, settings]);
   const previous = history.find((job) => job.key === key);
   const id = (model) => JSON.stringify([model.name, model.size, model.modifiedMs]);
@@ -77,11 +84,16 @@ export async function prepareBatch(folder, models, actions, mode, settings) {
   if (!pending.length) throw Error('No matching models to process');
   const recent = [job, ...history.filter((item) => item !== job)].slice(0, 8);
   const persist = () => localStorage.setItem(historyKey, JSON.stringify(recent));
-  persist();
+  if (desktopEngine()) await invoke('queue_start', {job});
+  else persist();
   return {
     models: pending,
     outputFolder: job.output,
-    record(model, status, proof) {
+    async record(model, status, proof) {
+      if (desktopEngine()) {
+        await invoke('queue_record', {id: job.output, model: id(model), status, proof: proof ?? null});
+        return;
+      }
       if (proof) job.proofs[id(model)] = proof;
       job.items[id(model)] = status;
       persist();
@@ -110,6 +122,12 @@ export async function runBatch(options) {
   for (let i = 0; i < models.length; i++) {
     if (signal?.aborted) break;
     const model = models[i];
+    if (desktopEngine() && options.reserveBytes > 0) {
+      const available = await invoke('memory_available');
+      if (available < options.reserveBytes + model.size)
+        throw Error('Batch paused before ' + model.name + ' · ' + Math.floor(available / 1048576) +
+          ' MiB RAM available. Free memory or lower the reserve, then choose Resume.');
+    }
     onModelStart?.(model, i, models.length);
 
     const outputs = [];
@@ -178,12 +196,12 @@ export async function runBatch(options) {
       }
 
       if (signal?.aborted) break;
-      options.record?.(model, 'done', { input, outputs });
+      await options.record?.(model, 'done', { input, outputs });
       onModelDone?.(model, i, models.length, outputs);
       results.push({ model, ok: true, outputs });
     } catch (e) {
       if (signal?.aborted) break;
-      options.record?.(model, 'failed');
+      await options.record?.(model, 'failed');
       onModelError?.(model, i, models.length, e);
       results.push({ model, ok: false, error: String(e?.message ?? e) });
     }

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 type ResultDb<T> = anyhow::Result<T>;
 
-fn database(name: &str) -> ResultDb<Connection> {
+pub(crate) fn database(name: &str) -> ResultDb<Connection> {
     let base = match std::env::var_os("STUDIO_TEST_DIR") {
         Some(dir) => PathBuf::from(dir),
         None => dirs::data_local_dir()

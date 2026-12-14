@@ -61,7 +61,7 @@ fn macos_slicer_command(slicer: &str, roots: impl IntoIterator<Item = PathBuf>) 
             &["BambuStudio.app", "Bambu Studio.app"],
         ),
         "PrusaSlicer" => (
-            "com.prusa3d.slic3r",
+            "com.prusa3d.slic3r/",
             &["PrusaSlicer.app", "Original Prusa Drivers/PrusaSlicer.app"],
         ),
         "Cura" => (
@@ -156,6 +156,11 @@ mod tests {
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
             ["-b", "com.orcaslicer.OrcaSlicer", "--"]
+        );
+        let prusa = macos_slicer_command("PrusaSlicer", []).unwrap();
+        assert_eq!(
+            prusa.get_args().collect::<Vec<_>>(),
+            ["-b", "com.prusa3d.slic3r/", "--"]
         );
         assert!(macos_slicer_command("unsupported", []).is_none());
 

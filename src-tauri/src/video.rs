@@ -66,8 +66,39 @@ fn executable() -> Option<PathBuf> {
         .find(|candidate| {
             candidate.metadata().is_ok_and(|metadata| {
                 metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-            })
+            }) && encoder_starts(candidate)
         })
+}
+
+#[cfg(target_os = "macos")]
+fn encoder_starts(executable: &std::path::Path) -> bool {
+    use std::time::{Duration, Instant};
+
+    let Ok(mut child) = Command::new(executable)
+        .arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    // App launches can inherit a path to an encoder that macOS blocks at
+    // startup. Probe before sending frames so the bundled encoder can take over.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return false;
+            }
+        }
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -80,7 +111,13 @@ pub async fn video_begin(fps: u32) -> Result<bool, String> {
     if !(1..=120).contains(&fps) {
         return Err("Invalid frame rate".into());
     }
-    let Some(exe) = executable() else {
+    #[cfg(target_os = "macos")]
+    let candidate = tauri::async_runtime::spawn_blocking(executable)
+        .await
+        .map_err(|error| error.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    let candidate = executable();
+    let Some(exe) = candidate else {
         return Ok(false);
     };
     let mut slot = VIDEO.lock().map_err(|_| "Encoder unavailable")?;
@@ -173,4 +210,20 @@ pub async fn video_end(cancel: bool) -> Result<tauri::ipc::Response, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn blocked_encoder_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let executable = dir.path().join("ffmpeg");
+        fs::write(&executable, "#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!encoder_starts(&executable));
+        assert!(encoder_starts(std::path::Path::new("/usr/bin/true")));
+    }
 }

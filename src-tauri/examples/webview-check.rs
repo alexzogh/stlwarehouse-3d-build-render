@@ -77,10 +77,19 @@ fn test_pick_folder() -> String {
 
 fn main() {
     let directory = std::env::var("STUDIO_TEST_DIR").expect("Use tools/desktop-test.mjs");
-    let script = include_str!("../../tools/desktop-fixture.js").replace(
-        "__OUTPUT_DIRECTORY__",
-        &serde_json::to_string(&directory).unwrap(),
-    );
+    let script = include_str!("../../tools/desktop-fixture.js")
+        .replace(
+            "__OUTPUT_DIRECTORY__",
+            &serde_json::to_string(&directory).unwrap(),
+        )
+        .replace(
+            "__EXPECT_NATIVE_FFMPEG__",
+            if std::env::var_os("STUDIO_TEST_VIDEO_FALLBACK").is_some() {
+                "false"
+            } else {
+                "true"
+            },
+        );
     let mut context = tauri::generate_context!();
     context.config_mut().app.windows[0].visible = cfg!(target_os = "macos");
     #[cfg(target_os = "macos")]

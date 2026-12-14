@@ -113,11 +113,14 @@
       for (let i=0; i<pixels.length; i+=4) colors.add(pixels[i]+256*pixels[i+1]+65536*pixels[i+2]);
       if (colors.size < 8) throw Error('Path trace produced a nearly uniform image');
       metrics.traceColors = colors.size;
-      if (!await send('video_begin',{fps:4})) throw Error('Native FFmpeg is unavailable');
-      await send('video_end',{cancel:true});
+      const native = await send('video_begin',{fps:4});
+      if (native) await send('video_end',{cancel:true});
+      if (native !== __EXPECT_NATIVE_FFMPEG__) throw Error('Unexpected native FFmpeg availability');
+      metrics.nativeVideo = native;
     }
     const videoStart = performance.now();
-    const video=await window.__psv.render360Video(viewer,{width:160,height:120,duration:1,fps:4});
+    const videoSize = mac ? {width:1920,height:1080} : {width:160,height:120};
+    const video=await window.__psv.render360Video(viewer,{...videoSize,duration:1,fps:4});
     const videoMs = elapsed(videoStart);
     if(String.fromCharCode(...video.slice(4,8))!=='ftyp') throw Error('Invalid video');
     if (mac) {

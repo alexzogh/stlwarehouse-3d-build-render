@@ -388,12 +388,16 @@ fn verify_doc(doc: Document, meshes: &[Mesh]) -> Result<()> {
 // Only change one top-level document field. Do not serialize the vendor's XML
 // tree or rebuild meshes: extension namespaces and triangle order matter.
 fn annotate_xml(xml: &[u8], key: &str, value: &str) -> Result<Vec<u8>> {
-    let mut reader = Reader::from_reader(xml);
+    // quick-xml reports positions relative to the document after the BOM.
+    // Use an explicit slice so all splice offsets are in original-file bytes.
+    let body = xml.strip_prefix(b"\xef\xbb\xbf").unwrap_or(xml);
+    let offset = xml.len() - body.len();
+    let mut reader = Reader::from_reader(body);
     let mut opening = None;
     let mut range = None;
     let mut depth = 0usize;
     let insertion = loop {
-        let before = reader.buffer_position() as usize;
+        let before = offset + reader.buffer_position() as usize;
         if before > 1024 * 1024 {
             return Err("3MF header exceeds 1 MiB".into());
         }
@@ -415,9 +419,15 @@ fn annotate_xml(xml: &[u8], key: &str, value: &str) -> Result<Vec<u8>> {
                         return Err("Multiple values exist for this document field".into());
                     }
                     if matches!(event, Event::Empty(_)) {
-                        range = Some((before, reader.buffer_position() as usize, true));
+                        let end = offset + reader.buffer_position() as usize;
+                        if !xml[before..end].ends_with(b"/>") {
+                            return Err("Invalid empty metadata".into());
+                        }
+                        let escaped = quick_xml::escape::escape(value);
+                        let replacement = format!(">{escaped}</metadata>");
+                        range = Some((end - 2, end, replacement));
                     } else {
-                        opening = Some(reader.buffer_position() as usize);
+                        opening = Some(offset + reader.buffer_position() as usize);
                     }
                 } else if opening.is_some() {
                     return Err("Structured metadata cannot be replaced".into());
@@ -430,20 +440,22 @@ fn annotate_xml(xml: &[u8], key: &str, value: &str) -> Result<Vec<u8>> {
                 depth = depth.checked_sub(1).ok_or("Unbalanced model header")?;
                 if depth == 1 {
                     if let Some(start) = opening.take() {
-                        range = Some((start, before, false));
+                        range =
+                            Some((start, before, quick_xml::escape::escape(value).into_owned()));
                     }
                 }
             }
             _ => {}
         }
     };
-    let value = quick_xml::escape::escape(value);
-    let (start, end, wrap) = range.unwrap_or((insertion, insertion, true));
-    let text = if wrap {
-        format!(r#"<metadata name="{key}">{value}</metadata>"#)
-    } else {
-        value.into_owned()
-    };
+    let (start, end, text) = range.unwrap_or_else(|| {
+        let value = quick_xml::escape::escape(value);
+        (
+            insertion,
+            insertion,
+            format!(r#"<metadata name="{key}">{value}</metadata>"#),
+        )
+    });
     Ok([&xml[..start], text.as_bytes(), &xml[end..]].concat())
 }
 
@@ -582,6 +594,34 @@ pub(super) fn read(bytes: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod verification {
     use super::*;
+
+    #[test]
+    fn document_field_offsets() -> Result<()> {
+        for prefix in ["", "\u{feff}"] {
+            for (old, attrs) in [
+                ("", ""),
+                (r#"<metadata name="Title"/>"#, ""),
+                (
+                    r#"<metadata name="Title" preserve="1"/>"#,
+                    r#" preserve="1""#,
+                ),
+                (r#"<metadata name="Title">old &amp; new</metadata>"#, ""),
+            ] {
+                let header = format!(
+                    r#"{prefix}<?xml version="1.0"?><model><metadata name="Designer">Zoë</metadata>"#
+                );
+                let tail = "<resources></resources><build/></model>";
+                let input = format!("{header}{old}{tail}");
+                let expected =
+                    format!(r#"{header}<metadata name="Title"{attrs}>A &amp; B</metadata>{tail}"#);
+                assert_eq!(
+                    annotate_xml(input.as_bytes(), "Title", "A & B")?,
+                    expected.as_bytes()
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn reject_rescale_and_split_edge() -> Result<()> {

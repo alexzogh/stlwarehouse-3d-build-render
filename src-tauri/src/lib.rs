@@ -1,8 +1,11 @@
 mod batch;
 mod catalog;
 mod engine;
+#[cfg(target_os = "macos")]
+mod macos;
 mod presets;
 mod project;
+mod slicer;
 mod storage;
 mod video;
 
@@ -37,6 +40,7 @@ pub struct CliArgs {
 #[derive(Debug, Default)]
 pub struct AppState {
     pub cli: Mutex<CliArgs>,
+    open_projects: Mutex<Vec<String>>,
 }
 
 /// Parse `std::env::args()` into a CliArgs structure.
@@ -81,6 +85,11 @@ fn parse_cli_args() -> CliArgs {
 #[tauri::command]
 fn get_cli_args(state: tauri::State<AppState>) -> CliArgs {
     state.cli.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn take_open_projects(state: tauri::State<AppState>) -> Vec<String> {
+    std::mem::take(&mut *state.open_projects.lock().unwrap())
 }
 
 /// Log a message from the frontend to the Rust-side logger.
@@ -150,15 +159,23 @@ pub fn run() {
         log::info!("CLI input path detected: {} (folder={})", p, cli.is_folder);
     }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(macos::menu).on_menu_event(macos::menu_event);
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(AppState {
             cli: Mutex::new(cli),
+            ..AppState::default()
         })
         .invoke_handler(tauri::generate_handler![
             run_engine,
             get_cli_args,
+            take_open_projects,
+            #[cfg(target_os = "macos")]
+            macos::confirm_project_replace,
             video::video_begin,
             video::video_frame,
             video::video_end,
@@ -190,6 +207,13 @@ pub fn run() {
             project::has_autosave,
             project::clear_autosave
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            match _event {
+                tauri::RunEvent::Exit => video::cancel_active(),
+                _ => macos::open_projects(_app, _event),
+            }
+        });
 }

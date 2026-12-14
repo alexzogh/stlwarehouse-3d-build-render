@@ -2,9 +2,9 @@
 
 **From downloaded model to finished print.**
 
-[Windows x64 · Public release 0.3.0](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.3.0) · [Build from source](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION-0.3.0.md) · [AGPL-3.0](LICENSE)
+[Windows x64 · Public release 0.3.0](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.3.0) · [Apple Silicon · 0.4.0 preview 1](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.4.0-macos.1) · [Build from source](#build-from-source) · [User guide](HELP.md) · [Windows test results](QUALIFICATION-0.3.0.md) · [AGPL-3.0](LICENSE)
 
-STLWarehouse Studio is a free, open-source Windows application for people who print, customize, and share 3D models. Find a model in your collection, repair it, divide it into printable parts, and make matching product images without rebuilding the scene in another application. Open the finished parts in your slicer to set up the plate and generate printer instructions.
+STLWarehouse Studio is a free, open-source desktop application for people who print, customize, and share 3D models. Find a model in your collection, repair it, divide it into printable parts, and make matching product images without rebuilding the scene in another application. Open the finished parts in your slicer to set up the plate and generate printer instructions.
 
 > **Version note.** This page describes **STLWarehouse Studio 0.3.0**, the current public Windows release. Earlier 0.1.x releases were published as STLWarehouse 3D Build & Render and predate the five-workspace interface described below.
 
@@ -31,9 +31,11 @@ Open any screenshot for a full-size view. [Download the same sample STL](https:/
 
 ## Get started
 
-**To install**, choose the [Windows download](https://github.com/alexzogh/stlwarehouse_studio/releases/latest) ending in `-setup.exe` for an interactive installation, `.msi` for Windows Installer, or `-portable.exe` to run without installing.
+**On Apple Silicon**, the [macOS preview](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.4.0-macos.1) targets macOS 14 or later. The app is ad hoc signed and has no Apple notarization. Gatekeeper may block it. Use copies of your projects and review the [Mac test results and open checks](docs/macos-qualification.md) before trying it.
 
-**To build from source**, follow the [source build instructions](#build-from-source). The app targets 64-bit Windows with the Microsoft Edge WebView2 Runtime and a WebGL 2-capable graphics driver. Large meshes, high subdivision levels, and path tracing require more memory and GPU resources. Minimum hardware requirements have yet to be qualified.
+**On Windows**, choose the [Windows download](https://github.com/alexzogh/stlwarehouse_studio/releases/latest) ending in `-setup.exe` for an interactive installation, `.msi` for Windows Installer, or `-portable.exe` to run without installing.
+
+**To build from source**, follow the [source build instructions](#build-from-source). The Windows build requires the Microsoft Edge WebView2 Runtime and a WebGL 2-capable graphics driver. For Apple Silicon, see the [Mac build instructions](docs/macos-qualification.md#build-and-test-on-apple-silicon). Large meshes, high subdivision levels, and path tracing require more memory and GPU resources. Minimum hardware requirements have yet to be qualified.
 
 ### Try your first render
 

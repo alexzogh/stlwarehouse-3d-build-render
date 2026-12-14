@@ -59,8 +59,12 @@ try {
   globalThis.document={getElementById:()=>null};
   const hidden=a.clone();
   hidden.visible=false;
+  hidden.geometry=hidden.geometry.clone();
+  const color=new Float32Array(hidden.geometry.attributes.position.count*3).fill(0.4);
+  hidden.geometry.setAttribute('color',new T.BufferAttribute(color,3));
   const recipe=[{type:'Weld (mm)',value:0.001,enabled:true},{type:'Hollow (mm)',value:2,enabled:true}];
   const result=await buildVariant(hidden,recipe,2);
+  assert.ok(result.geometry.attributes.color && result.userData.reviewFaces>0);
   assert.ok(Math.abs(analyzeObject(result).volCm3-0.488)<0.001);
   await assert.rejects(buildVariant(hidden,[{...recipe[0],value:-1}],2),/positive/);
   delete globalThis.document;

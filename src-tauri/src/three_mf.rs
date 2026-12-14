@@ -461,7 +461,7 @@ fn annotate_xml(xml: &[u8], key: &str, value: &str) -> Result<Vec<u8>> {
 
 // Keep triangle order, paint, object IDs and component references intact.
 // Only the top-level build matrices change. Scale about the package origin.
-fn scale_build(xml: &[u8], factor: f64) -> Result<Vec<u8>> {
+fn scale_build(xml: &[u8], factor: f64, bake: bool) -> Result<Vec<u8>> {
     let body = xml.strip_prefix(b"\xef\xbb\xbf").unwrap_or(xml);
     let offset = xml.len() - body.len();
     let mut reader = Reader::from_reader(body);
@@ -477,32 +477,58 @@ fn scale_build(xml: &[u8], factor: f64) -> Result<Vec<u8>> {
                 if depth == 1 && tag.name().as_ref() == b"build" {
                     build = matches!(event, Event::Start(_));
                 }
-                if depth == 2 && build && tag.name().as_ref() == b"item" {
-                    let mut matrix = ID;
-                    if let Some(t) = attribute(tag, b"transform")? {
-                        let values = t
-                            .split_whitespace()
-                            .map(str::parse::<f64>)
-                            .collect::<std::result::Result<Vec<_>, _>>()?;
-                        if values.len() != 12 {
-                            return Err("Invalid build transform".into());
-                        }
-                        matrix.copy_from_slice(&values);
-                    }
-                    let values = matrix.map(|v| v * factor);
-                    if !values.iter().all(|v| v.is_finite()) {
-                        return Err("Invalid scale".into());
-                    }
-                    let text = values.map(|v| v.to_string()).join(" ");
+                // Slicer readers may ignore build scale on single instances. Baking
+                // changes coordinates and every local translation once, leaving
+                // the basis, connectivity, paint and resource IDs intact.
+                let item = depth == 2 && build && tag.name().as_ref() == b"item";
+                let vertex = bake && tag.name().as_ref() == b"vertex";
+                let component = bake && tag.name().as_ref() == b"component";
+                if item || vertex || component {
                     let mut edited = tag.to_owned();
                     edited.clear_attributes();
+                    let mut transform = false;
                     for attr in tag.attributes() {
                         let attr = attr?;
-                        if attr.key.as_ref() != b"transform" {
+                        let key = attr.key.as_ref();
+                        if vertex && matches!(key, b"x" | b"y" | b"z") {
+                            let value = attr.unescape_value()?.parse::<f64>()? * factor;
+                            if !value.is_finite() {
+                                return Err("Invalid vertex".into());
+                            }
+                            edited.push_attribute((
+                                std::str::from_utf8(key)?,
+                                value.to_string().as_str(),
+                            ));
+                        } else if !vertex && key == b"transform" {
+                            transform = true;
+                            let mut values = attr
+                                .unescape_value()?
+                                .split_whitespace()
+                                .map(str::parse::<f64>)
+                                .collect::<std::result::Result<Vec<_>, _>>()?;
+                            if values.len() != 12 {
+                                return Err("Invalid transform".into());
+                            }
+                            for value in &mut values[if bake { 9 } else { 0 }..] {
+                                *value *= factor;
+                            }
+                            if !values.iter().all(|x| x.is_finite()) {
+                                return Err("Invalid scale".into());
+                            }
+                            let text = values
+                                .iter()
+                                .map(f64::to_string)
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            edited.push_attribute(("transform", text.as_str()));
+                        } else {
                             edited.push_attribute(attr);
                         }
                     }
-                    edited.push_attribute(("transform", text.as_str()));
+                    if !bake && !transform {
+                        let text = ID.map(|x| (x * factor).to_string()).join(" ");
+                        edited.push_attribute(("transform", text.as_str()));
+                    }
                     out.extend_from_slice(&xml[cursor..before]);
                     let mut writer = quick_xml::Writer::new(&mut out);
                     writer.write_event(if matches!(event, Event::Empty(_)) {
@@ -527,7 +553,7 @@ fn scale_build(xml: &[u8], factor: f64) -> Result<Vec<u8>> {
             _ => {}
         }
     }
-    if cursor == 0 {
+    if cursor == 0 && !bake {
         return Err("No supported 3MF build items".into());
     }
     out.extend_from_slice(&xml[cursor..]);
@@ -571,8 +597,10 @@ pub(super) fn scale_source(input: &[u8], params: &serde_json::Value) -> Result<V
         .as_f64()
         .filter(|x| (0.001..=1000.).contains(x) && *x != 1.)
         .ok_or("Choose a scale from 0.1 to 100000 percent other than 100")?;
-    let bytes = rewrite_root(input, |xml| scale_build(xml, factor))?;
-    verify_scaled(&read(input)?, &read(&bytes)?, factor)?;
+    let original = read(input)?;
+    let bake = params["bake"].as_bool().unwrap_or(false);
+    let bytes = rewrite_models(input, bake, |xml| scale_build(xml, factor, bake))?;
+    verify_scaled(&original, &read(&bytes)?, factor)?;
     Ok(bytes)
 }
 
@@ -588,10 +616,14 @@ pub(super) fn annotate(input: &[u8], params: &serde_json::Value) -> Result<Vec<u
     {
         return Err("Unsupported document field or value".into());
     }
-    rewrite_root(input, |xml| annotate_xml(xml, key, value))
+    rewrite_models(input, false, |xml| annotate_xml(xml, key, value))
 }
 
-fn rewrite_root(input: &[u8], edit: impl Fn(&[u8]) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+fn rewrite_models(
+    input: &[u8],
+    all: bool,
+    edit: impl Fn(&[u8]) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
     use std::io::Read;
     let mut archive = zip::ZipArchive::new(Cursor::new(input))?;
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
@@ -608,7 +640,8 @@ fn rewrite_root(input: &[u8], edit: impl Fn(&[u8]) -> Result<Vec<u8>>) -> Result
         {
             return Err("Cannot edit signed or ambiguous packages".into());
         }
-        if normalized == "3d/3dmodel.model" {
+        let main = normalized == "3d/3dmodel.model";
+        if main || (all && normalized.ends_with(".model")) {
             if file.size() > 256 * 1024 * 1024 {
                 return Err("Source model exceeds 256 MiB".into());
             }
@@ -622,7 +655,9 @@ fn rewrite_root(input: &[u8], edit: impl Fn(&[u8]) -> Result<Vec<u8>>) -> Result
             let output = edit(&xml)?;
             entry(&mut writer, &name)?;
             writer.write_all(&output)?;
-            edited = Some((name, output));
+            if main {
+                edited = Some((name, output));
+            }
         } else {
             writer.raw_copy_file(file)?;
         }

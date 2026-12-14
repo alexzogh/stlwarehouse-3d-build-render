@@ -1,4 +1,6 @@
-# Studio 0.4.0 development and release checklist
+# Studio development and release checklist
+
+See the [0.5.0 candidate guide](studio-0.5.md) for new workflows, validation commands and remaining limits. The following checklist records the 0.4 baseline.
 
 Use the same commit on both machines. Run `npm ci` and `npm test`. The version check compares npm, the package lock, Tauri and both Cargo manifests. Use `npm run version:set -- 0.4.0` to update them together. This command does not tag or publish.
 

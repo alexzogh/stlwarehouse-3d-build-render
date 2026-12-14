@@ -87,6 +87,15 @@ try {
         else assert.ok(Buffer.from(bytes).equals(scaled[path]));
       }
       result.scaled = true;
+      const baked = entries(run('scale-source-3mf',{files:{input:data},params:{factor:1.25,bake:true}}));
+      for(const [path,bytes] of Object.entries(before)){
+        if(!path.toLowerCase().endsWith('.model'))assert.ok(Buffer.from(bytes).equals(baked[path]));
+        else {
+          const strip = xml=>strFromU8(xml).replace(/<(vertex|component|item)\b[^>]*>/g,'');
+          assert.ok(strip(bytes)===strip(baked[path]));
+        }
+      }
+      result.baked=true;
       result.report = original.userData.packageReport.split('\n')[0];
       const out = run('3mf', packageOptions(original.children));
       const roundtrip = reopen(out);

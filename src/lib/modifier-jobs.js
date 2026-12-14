@@ -1,3 +1,4 @@
+import { transfer } from './correspondence.js';
 import * as THREE from 'three';
 import { packGeometry, transferList, unpackGeometry } from './geometry-job.js';
 import { materialize } from './operations.js';
@@ -23,7 +24,7 @@ export async function buildVariant(source, steps, mm) {
   source.traverse(o=>{if(o.isMesh && !o.userData.isEdgeOverlay) meshes.push(o)});
   const single = meshes.length===1 ? meshes[0] : null;
   let geometry = materialize(source);
-  if (single?.geometry.attributes.uv) geometry.setAttribute('uv',single.geometry.attributes.uv.clone());
+  if (single?.geometry.attributes.uv && single.material?.map) geometry.setAttribute('uv',single.geometry.attributes.uv.clone());
   let reviewFaces = 0;
   let worker, rejectJob, cancelled = false;
   const onCancel = () => {
@@ -68,7 +69,13 @@ export async function buildVariant(source, steps, mm) {
         rejectJob = null;
       }
       geometry.dispose();
-      if (reference) {
+      if (reference && typeof Worker === 'undefined') {
+        const mapped = transfer(new THREE.Mesh(reference),new THREE.Mesh(next),0.25/mm,new THREE.Color(0xff00ff));
+        reference.dispose();
+        next.dispose();
+        reviewFaces += mapped.review;
+        next = mapped.mesh.geometry;
+      } else if (reference) {
         const before = packGeometry(reference), mesh = packGeometry(next);
         worker ||= new Worker(new URL('./modifier-worker.js',import.meta.url),{type:'module'});
         const mapped = await new Promise((resolve,reject)=>{

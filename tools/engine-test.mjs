@@ -99,6 +99,8 @@ try {
     const extras = { ...unzipSync(archive), 'Metadata/project_settings.config':strToU8('{"filament":"red"}') };
     const change = (files,field) => ({files:{input:zipSync(files)},params:{field,value:'B & <C>'}});
     assert.equal(Buffer.from(run('thumbnail-3mf',{files:{input:archive}})).readUInt32BE(20),128);
+    const baked = unzipSync(run('scale-source-3mf',{files:{input:zipSync(extras)},params:{factor:1.5,bake:true}}));
+    assert.equal(strFromU8(baked['Metadata/project_settings.config']),'{"filament":"red"}');
     const scaled = unzipSync(run('scale-source-3mf',{files:{input:zipSync(extras)},params:{factor:1.5}}));
     const scaledXml=strFromU8(scaled['3D/3dmodel.model']);
     assert.equal(scaledXml.split('<build>')[0],xml.split('<build>')[0]);

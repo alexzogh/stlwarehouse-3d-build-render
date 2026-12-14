@@ -1,1 +1,2 @@
 certificates/*.cer binary
+*.sh text eol=lf

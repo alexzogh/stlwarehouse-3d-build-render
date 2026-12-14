@@ -154,13 +154,13 @@ export function installCompatibility({ saveBytes, bedMmPerUnit }, { section, act
       const {bytes} = await runEngine('annotate-3mf',{files:{input},params:{field,value}});
       if (await saveBytes(bytes, 'annotated.3mf')) return 'Source copy saved with updated ' + field;
     });
-    panel.insertAdjacentHTML('beforeend','<label>Original build scale (%)<input type="number" min="0.1" max="100000" step="any" id="source-scale" value="125"></label>');
+    panel.insertAdjacentHTML('beforeend','<label>Original build scale (%)<input type="number" min="0.1" max="100000" step="any" id="source-scale" value="125"></label><label><input type="checkbox" id="bake-source" checked> Scale vertices for slicer compatibility</label>');
     action(panel, 'Save resized vendor 3MF', async () => {
       const input = packages.get(selected());
       if (!input) throw Error('Reopen the original 3MF first');
       const factor = panel.querySelector('#source-scale').valueAsNumber / 100;
       if (!confirm('Scale original parts and placements about the package origin? Scene edits are excluded. Vendor settings and previews stay unchanged. Check plate placement and re-slice before printing.')) return;
-      const {bytes} = await runEngine('scale-source-3mf',{files:{input},params:{factor}});
+      const {bytes} = await runEngine('scale-source-3mf',{files:{input},params:{factor,bake:panel.querySelector('#bake-source').checked}});
       if (await saveBytes(bytes, 'resized.3mf')) return 'Verified scaled geometry and imported colors';
     });
   }

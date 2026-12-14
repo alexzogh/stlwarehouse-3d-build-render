@@ -48,6 +48,7 @@ import {
 import {
   simplifyGeometry, compactGeometry, reorderGeometry, optimizeGeometry,
 } from './lib/build/meshkernel.js';
+import { exportReview } from './lib/compatibility.js';
 import { export3MF, build3MF } from './lib/threemf-export.js';
 import { installDocumentController } from './lib/document-controller.js';
 import { serializeProject, loadProjectIntoViewer } from './lib/project.js';
@@ -1477,10 +1478,10 @@ $('btn-export-3mf').addEventListener('click', async () => {
   try {
     const objs = viewer.getObjects().filter(obj => obj.visible);
     if (!objs.length) return setStatus($('export-status'), 'Scene is empty', true);
-    const reports=objs.map(o=>o.userData.packageReport).filter(Boolean);
-    if(reports.length && !window.confirm(reports[0]+'\nContinue standard 3MF export?'))return;
+    const review = exportReview(objs, $('keep-3mf-fields').checked);
+    if (review.message && !window.confirm(review.message)) return;
     setStatus($('export-status'), 'Building 3MF…');
-    const res = await export3MF(objs, { mmPerUnit: bedMmPerUnit(), colors: true });
+    const res = await export3MF(objs, { mmPerUnit: bedMmPerUnit(), colors: true, metadata: review.metadata });
     const saved = await saveBytes(res.bytes, 'scene.3mf');
     setStatus($('export-status'), saved
       ? `Exported ${res.objectCount} object(s), ${res.triangleCount.toLocaleString()} triangles → ${saved}`

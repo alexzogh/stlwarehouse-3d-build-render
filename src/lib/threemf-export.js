@@ -16,6 +16,7 @@
 //     as a <basematerials> entry referenced by the object (pid/pindex).
 //
 // This is the write-side counterpart of the threemf.js loader.
+import { printableMetadata } from './compatibility.js';
 import * as THREE from 'three';
 import { zipSync, unzipSync, strFromU8, strToU8 } from 'fflate';
 import { desktopEngine, runEngine } from './engine.js';
@@ -113,7 +114,7 @@ function fmt(n) {
 
 // Build the 3dmodel.model XML for a list of objects.
 // Returns { xml, objectCount, vertexCount, triangleCount, colors }.
-function buildModelXml(objects, mmPerUnit, withColors) {
+function buildModelXml(objects, mmPerUnit, withColors, metadata) {
   const scale = mmPerUnit;
   const resources = [];
   const buildItems = [];
@@ -199,6 +200,8 @@ function buildModelXml(objects, mmPerUnit, withColors) {
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>` +
     `<model unit="millimeter" xml:lang="en-US" xmlns="${NS}">` +
+    Object.entries(printableMetadata(metadata)).map(([key, value]) =>
+      '<metadata name="' + key + '">' + esc(value) + '</metadata>').join('') +
     `<resources>${resourcesXml}</resources>` +
     `<build>${buildItems.join('')}</build>` +
     `</model>`;
@@ -224,7 +227,7 @@ const RELS =
 export function build3MF(objects, options = {}) {
   const mmPerUnit = options.mmPerUnit ?? 1;
   const withColors = options.colors !== false;
-  const { xml, objectCount, vertexCount, triangleCount, colors } = buildModelXml(objects, mmPerUnit, withColors);
+  const { xml, objectCount, vertexCount, triangleCount, colors } = buildModelXml(objects, mmPerUnit, withColors, options.metadata);
   if (!objectCount) throw new Error('No exportable meshes in the scene');
 
   const zipped = zipSync({
@@ -248,6 +251,7 @@ export function packageOptions(objects, options = {}) {
     files: { '[Content_Types].xml': strToU8(CONTENT_TYPES), '_rels/.rels': strToU8(RELS) },
     objects,
     objectColor: options.colors === false ? undefined : objectColor,
+    params: { metadata: printableMetadata(options.metadata) },
     scale: options.mmPerUnit ?? 1,
   };
 }

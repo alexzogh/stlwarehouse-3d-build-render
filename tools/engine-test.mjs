@@ -43,6 +43,7 @@ function inspect(root) {
 }
 try {
   const root = new T.Group();
+  root.userData.sceneName = 'Épreuve 模型 #1';
   const child = new T.Mesh(new T.BoxGeometry(100,40,30).toNonIndexed());
   child.position.x=37;
   child.scale.x=-1;
@@ -70,6 +71,8 @@ try {
   assert.deepEqual(geo.boundingBox.getSize(new T.Vector3()).toArray(),[200,80,60]);
   const files = projectFiles(collectProject({getObjects:()=>objects},{mmPerUnit:10}));
   const zipped = new Uint8Array(run('save-project',{files}));
+  if (process.env.STUDIO_EXCHANGE)
+    writeFileSync(join(process.env.STUDIO_EXCHANGE,'fixture-v1.swh'), zipped);
   const shifted=root.clone();
   shifted.position.set(50,24,-100);
   assert.deepEqual(run('fingerprint',{objects}),run('fingerprint',{objects:[shifted]}));
@@ -89,10 +92,13 @@ try {
   assert.equal(restored.position.x,37);
   assert.deepEqual(restored.geometry.attributes.color.array,paint);
   assert.equal(project.meta.mmPerUnit,10);
-  for (const archive of [run('3mf',packageOptions(objects)),build3MF(objects).bytes]) {
+  const documentFields = {metadata:{Title:'A & B <prototype>', Designer:'Ana', privateKey:'omit-me'}};
+  for (const archive of [run('3mf',packageOptions(objects, documentFields)),build3MF(objects, documentFields).bytes]) {
     const xml = strFromU8(unzipSync(archive)['3D/3dmodel.model']);
     const unpacked = unpackRecords(run('unpack-3mf',{files:{input:archive}}));
     assert.equal(strFromU8(unpacked['3D/3dmodel.model']),xml);
+    assert.ok(xml.includes('<metadata name="Title">A &amp; B &lt;prototype&gt;</metadata>'));
+    assert.ok(!xml.includes('omit-me'));
     assert.match(xml,/unit="millimeter"/);
     assert.match(xml,/#FF0000/i);
     assert.match(xml,/#00FF00/i);

@@ -188,7 +188,7 @@ fn entry(zip: &mut Archive, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn three_mf(meshes: &[Mesh], zip: &mut Archive) -> Result<()> {
+fn three_mf(meshes: &[Mesh], zip: &mut Archive, metadata: &serde_json::Value) -> Result<()> {
     let mut palette = HashMap::new();
     let mut colors = Vec::new();
     for mesh in meshes {
@@ -203,8 +203,32 @@ fn three_mf(meshes: &[Mesh], zip: &mut Archive) -> Result<()> {
     let mut out = BufWriter::with_capacity(256 * 1024, zip);
     write!(
         out,
-        r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>"#
+        r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">"#
     )?;
+    for key in [
+        "Title",
+        "Designer",
+        "Description",
+        "Copyright",
+        "LicenseTerms",
+    ] {
+        if let Some(text) = metadata[key].as_str() {
+            if text.len() > 16384
+                || text.chars().any(|c| {
+                    matches!(c, '\u{fffe}' | '\u{ffff}')
+                        || (c < ' ' && !matches!(c, '\t' | '\r' | '\n'))
+                })
+            {
+                return Err("Invalid 3MF document field".into());
+            }
+            write!(
+                out,
+                r#"<metadata name="{key}">{}</metadata>"#,
+                quick_xml::escape::escape(text)
+            )?;
+        }
+    }
+    write!(out, "<resources>")?;
     if !colors.is_empty() {
         write!(out, r#"<basematerials id="1">"#)?;
         for (index, color) in colors.iter().enumerate() {
@@ -504,7 +528,7 @@ pub fn process(mut input: &[u8]) -> Result<Vec<u8>> {
     }
     match request.operation.as_str() {
         "zip" if meshes.is_empty() => {}
-        "3mf" if !meshes.is_empty() => three_mf(&meshes, &mut zip)?,
+        "3mf" if !meshes.is_empty() => three_mf(&meshes, &mut zip, &request.params["metadata"])?,
         "stl" if meshes.len() == 1 => return stl(&meshes[0]),
         "fingerprint" if meshes.len() == 1 => return archive::fingerprint(&meshes[0]),
         "orient" if meshes.len() == 1 => {

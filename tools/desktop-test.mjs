@@ -26,6 +26,8 @@ try {
     assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
     assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1200,1200]);
     assert.equal((await readFile(join(folder,'turntable.mp4'))).toString('ascii',4,8),'ftyp');
+  }
+  {
     const output = join(folder,'Bâtch fixtures #1','Studio renders');
     const jobs = await readdir(output);
     assert.equal(jobs.length,1);

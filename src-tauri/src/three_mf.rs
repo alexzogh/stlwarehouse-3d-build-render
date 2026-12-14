@@ -474,7 +474,7 @@ mod verification {
             color: None,
         }];
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        three_mf(&meshes, &mut archive)?;
+        three_mf(&meshes, &mut archive, &serde_json::Value::Null)?;
         let bytes = archive.finish()?.into_inner();
         verify(&bytes, &meshes)?;
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;

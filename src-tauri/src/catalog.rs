@@ -113,34 +113,101 @@ fn scan(db: &mut Connection, root: PathBuf) -> ResultDb<()> {
     tx.commit()?;
     Ok(())
 }
-fn page(db: &Connection, query: &str, offset: usize, root: Option<&str>) -> ResultDb<Value> {
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Filters {
+    format: String,
+    min_bytes: u64,
+    max_bytes: Option<u64>,
+}
+fn page(
+    db: &Connection,
+    query: &str,
+    offset: usize,
+    root: Option<&str>,
+    filters: Filters,
+) -> ResultDb<Value> {
     let tx = db.unchecked_transaction()?;
-    let roots=tx.prepare("SELECT root,scanned,skipped FROM roots ORDER BY root")?
-      .query_map([],|r|Ok(json!({"path":r.get::<_,String>(0)?,"time":r.get::<_,i64>(1)?,"errors":r.get::<_,usize>(2)?})))?
-      .collect::<rusqlite::Result<Vec<_>>>()?;
+    let roots = tx
+        .prepare("SELECT root,scanned,skipped FROM roots ORDER BY root")?
+        .query_map([], |row| {
+            let path: String = row.get(0)?;
+            let time: i64 = row.get(1)?;
+            let errors: usize = row.get(2)?;
+            Ok(json!({ "path":path, "time":time, "errors":errors }))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     let skipped: usize = tx.query_row(
         "SELECT coalesce(sum(skipped),0) FROM roots WHERE ?1 IS NULL OR root=?1",
         [root],
         |r| r.get(0),
     )?;
-    // Overlapping roots must not duplicate a path in the combined view.
+    // Single roots already have unique paths. Avoid a million-row temporary
+    // distinct index and avoid grouping every page of a single snapshot.
+    let combined = root.is_none() && roots.len() > 1;
     let scope = if root.is_some() {
         "root=?1"
     } else {
         "?1 IS NULL"
     };
-    let count = |q: &str| -> rusqlite::Result<usize> {
-        tx.query_row(&format!("SELECT count(DISTINCT path) FROM models WHERE {scope} AND (?2='' OR instr(search,?2)>0)"),params![root,q],|r|r.get(0))
+    let count = if combined {
+        "count(distinct path)"
+    } else {
+        "count(*)"
     };
-    let q = query.to_lowercase();
-    let indexed = count("")?;
-    let total = if q.is_empty() { indexed } else { count(&q)? };
+    let indexed: usize = tx.query_row(
+        &format!("SELECT {count} FROM models WHERE {scope}"),
+        [root],
+        |r| r.get(0),
+    )?;
+    let mut predicate = scope.to_owned();
+    let mut values = vec![rusqlite::types::Value::from(root.map(str::to_owned))];
+    if !query.is_empty() {
+        predicate.push_str(" AND instr(search,?)>0");
+        values.push(query.to_lowercase().into());
+    }
+    if !filters.format.is_empty() {
+        anyhow::ensure!(
+            matches!(filters.format.as_str(), "stl" | "obj" | "glb" | "3mf"),
+            "Unsupported model format"
+        );
+        predicate.push_str(" AND substr(search,-4)=?");
+        values.push(format!(".{}", filters.format).into());
+    }
+    if filters.min_bytes > 0 {
+        predicate.push_str(" AND size>=?");
+        values.push(i64::try_from(filters.min_bytes)?.into());
+    }
+    if let Some(max) = filters.max_bytes {
+        anyhow::ensure!(
+            max >= filters.min_bytes,
+            "Maximum must be at least the minimum size"
+        );
+        predicate.push_str(" AND size<=?");
+        values.push(i64::try_from(max)?.into());
+    }
+    let total: usize = if values.len() == 1 {
+        indexed
+    } else {
+        tx.query_row(
+            &format!("SELECT {count} FROM models WHERE {predicate}"),
+            rusqlite::params_from_iter(&values),
+            |r| r.get(0),
+        )?
+    };
+    let (size, group) = if combined {
+        ("max(size)", "GROUP BY path")
+    } else {
+        ("size", "")
+    };
+    values.push(i64::try_from(offset)?.into());
+    let sql = format!(
+        "SELECT path,{size} FROM models WHERE {predicate} {group}
+                       ORDER BY path LIMIT 60 OFFSET ?"
+    );
     let rows = tx
-        .prepare(&format!(
-            "SELECT path,max(size) FROM models WHERE {scope} AND (?2='' OR instr(search,?2)>0)
-       GROUP BY path ORDER BY path LIMIT 60 OFFSET ?3"
-        ))?
-        .query_map(params![root, q, offset], |r| {
+        .prepare(&sql)?
+        .query_map(rusqlite::params_from_iter(&values), |r| {
             Ok(json!({"path":r.get::<_,String>(0)?,"size":r.get::<_,u64>(1)?}))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -178,8 +245,18 @@ pub async fn catalog_page(
     query: String,
     offset: usize,
     root: Option<String>,
+    filters: Option<Filters>,
 ) -> Result<Value, String> {
-    blocking(move || page(&open()?, &query, offset, root.as_deref())).await
+    blocking(move || {
+        page(
+            &open()?,
+            &query,
+            offset,
+            root.as_deref(),
+            filters.unwrap_or_default(),
+        )
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -201,19 +278,53 @@ mod tests {
         drop(db);
         let mut db = setup(Connection::open(path)?)?;
         assert_eq!(
-            page(&db, "nested", 120, None)?["rows"]
+            page(&db, "nested", 120, None, Filters::default())?["rows"]
                 .as_array()
                 .unwrap()
                 .len(),
             5
         );
-        assert_eq!(page(&db, ".stl", 0, None)?["total"], 125);
+        assert_eq!(
+            page(&db, ".stl", 0, None, Filters::default())?["total"],
+            125
+        );
+        let filtered = page(
+            &db,
+            "",
+            0,
+            None,
+            Filters {
+                format: "stl".into(),
+                max_bytes: Some(0),
+                ..Default::default()
+            },
+        )?;
+        assert_eq!(filtered["total"], 125);
+        assert_eq!(
+            page(
+                &db,
+                "",
+                0,
+                None,
+                Filters {
+                    min_bytes: 1,
+                    ..Default::default()
+                }
+            )?["total"],
+            0
+        );
         fs::remove_file(sub.join("1.STL"))?;
         scan(&mut db, sub.clone())?;
-        assert_eq!(page(&db, "", 0, sub.to_str())?["total"], 124);
+        assert_eq!(
+            page(&db, "", 0, sub.to_str(), Filters::default())?["total"],
+            124
+        );
         fs::rename(&sub, d.path().join("moved"))?;
         assert!(scan(&mut db, sub.clone()).is_err());
-        assert_eq!(page(&db, "", 0, sub.to_str())?["total"], 124);
+        assert_eq!(
+            page(&db, "", 0, sub.to_str(), Filters::default())?["total"],
+            124
+        );
         Ok(())
     }
 
@@ -237,13 +348,15 @@ mod tests {
         tx.commit()?;
         let build = start.elapsed();
         let now = std::time::Instant::now();
-        let result = page(&db, ".STL", 200000, None)?;
+        let result = page(&db, ".STL", 200000, None, Filters::default())?;
         assert_eq!(result["rows"].as_array().unwrap().len(), 60);
+        let elapsed = now.elapsed();
+        let first = std::time::Instant::now();
+        let _ = page(&db, "", 0, None, Filters::default())?;
+        println!("First unfiltered page {:?}", first.elapsed());
         println!(
             "{} records, build {:?}, filtered page {:?}",
-            result["indexed"],
-            build,
-            now.elapsed()
+            result["indexed"], build, elapsed
         );
         Ok(())
     }

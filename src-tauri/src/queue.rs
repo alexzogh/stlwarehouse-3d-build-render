@@ -110,6 +110,29 @@ pub fn memory_available() -> u64 {
 mod tests {
     use super::*;
     #[test]
+    fn process_interruption() -> Result<()> {
+        const CHILD: &str = "STUDIO_QUEUE_CRASH_FIXTURE";
+        if let Some(path) = std::env::var_os(CHILD) {
+            let mut db = setup(Connection::open(path)?)?;
+            start(&mut db, json!({"output":"test","items":{},"proofs":{}}))?;
+            record(&db, "test", "first", "done", &json!({"input":"first"}))?;
+            let tx = db.transaction()?;
+            record(&tx, "test", "second", "done", &json!({"input":"second"}))?;
+            // Simulate process loss before SQLite commits the second result.
+            std::process::exit(77);
+        }
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("queue.db");
+        let exit = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", "queue::tests::process_interruption"])
+            .env(CHILD, &path)
+            .status()?;
+        assert_eq!(exit.code(), Some(77));
+        let jobs = load(&mut setup(Connection::open(path)?)?)?;
+        assert_eq!(jobs[0]["items"], json!({"first":"done"}));
+        Ok(())
+    }
+    #[test]
     fn recovery_and_retention() -> Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("queue");

@@ -138,6 +138,15 @@
       if (index.total !== 3) throw Error('Native catalog returned '+index.total+' files');
       const scoped = await send('catalog_page',{query:'part',offset:0,root:input});
       if (scoped.total !== 3 || !scoped.roots.some(r => r.path === input)) throw Error('Folder snapshot missing');
+      const filtered = await send('catalog_page',{query:'',offset:0,filters:{format:'3mf'}});
+      if (filtered.total !== 0) throw Error('Format filter ignored');
+      const library = document.querySelector('[data-format]').closest('details');
+      library.open = true;
+      await wait(() => library.querySelectorAll('.library-card').length === 3);
+      library.querySelector('[data-min]').value = '10';
+      library.querySelector('[data-min]').oninput();
+      await wait(() => library.querySelector('output').textContent.startsWith('0 matching'));
+      library.open = false;
       await send('catalog_forget',{folder:input});
       if ((await send('catalog_page',{query:'',offset:0})).indexed !== 0) throw Error('Forget failed');
       const original = viewer.getObjects()[0];
@@ -185,7 +194,7 @@
     }
     await tool('btn-project-open','project-status','Opened');
     if(viewer.getObjects().at(-1).position.x!==20) throw Error('Incremental transform did not round trip');
-    if (mac) {
+    {
       const last = () => viewer.getObjects().at(-1);
       sceneManager.history.clear();
       started = performance.now();

@@ -9,6 +9,10 @@ export function takeOpenProjects() {
   return invoke('take_open_projects');
 }
 
+export function confirmProjectReplace(name) {
+  return invoke('confirm_project_replace', { name });
+}
+
 export function logFromFrontend(message) {
   return invoke('log_from_frontend', { message }).catch(() => {});
 }

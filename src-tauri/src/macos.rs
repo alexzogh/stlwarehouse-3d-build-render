@@ -1,7 +1,7 @@
 use crate::AppState;
 use tauri::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
-    AppHandle, Manager,
+    AppHandle, Manager, WebviewWindow,
 };
 
 pub(crate) fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -30,6 +30,26 @@ pub(crate) fn menu_event(app: &AppHandle, event: MenuEvent) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.eval(script);
     }
+}
+
+#[tauri::command]
+pub(crate) async fn confirm_project_replace(window: WebviewWindow, name: String) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    tauri::async_runtime::spawn_blocking(move || {
+        window
+            .dialog()
+            .message(format!("Open {name} and replace the current scene?"))
+            .title("Open project")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Open".into(),
+                "Cancel".into(),
+            ))
+            .parent(&window)
+            .blocking_show()
+    })
+    .await
+    .unwrap_or(false)
 }
 
 pub(crate) fn open_projects(app: &tauri::AppHandle, event: tauri::RunEvent) {

@@ -86,7 +86,7 @@ import {
 } from './lib/progress.js';
 import './lib/help.js';
 import {
-  getCliArgs, takeOpenProjects, logFromFrontend, saveDiag, openUrl,
+  getCliArgs, takeOpenProjects, confirmProjectReplace, logFromFrontend, saveDiag, openUrl,
   listPresets, loadPreset, savePreset, deletePreset,
   listModelsInFolder, readModelFile, readModelBytes,
   pickFolder, pickModelFile, pickImageFile, saveOutputFile,
@@ -3955,8 +3955,7 @@ async function listenForMacProjects() {
   const drain = () => {
     pending = pending.then(async () => {
       for (const path of await takeOpenProjects()) {
-        if (viewer.getObjects().length &&
-            !window.confirm(`Open ${baseName(path)} and replace the current scene?`)) continue;
+        if (viewer.getObjects().length && !await confirmProjectReplace(baseName(path))) continue;
         try {
           await openProjectPath(path);
         } catch (error) {

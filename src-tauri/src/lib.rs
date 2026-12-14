@@ -174,6 +174,8 @@ pub fn run() {
             run_engine,
             get_cli_args,
             take_open_projects,
+            #[cfg(target_os = "macos")]
+            macos::confirm_project_replace,
             video::video_begin,
             video::video_frame,
             video::video_end,

@@ -176,6 +176,20 @@
     }
     await tool('btn-project-open','project-status','Opened');
     if(viewer.getObjects().at(-1).position.x!==20) throw Error('Incremental transform did not round trip');
+    if (mac) {
+      const last = () => viewer.getObjects().at(-1);
+      sceneManager.history.clear();
+      started = performance.now();
+      for (let i=1; i<=12; i++) sceneManager.mutate(() => { last().position.x = 20+i; }, 'Move sphere');
+      const copies = new Set(sceneManager.history.undoStack.map(entry =>
+        entry.state.objects.at(-1).meshes[0].geometry));
+      if (copies.size !== 1) throw Error('Transforms made duplicate sphere snapshots');
+      for (let i=0; i<12; i++) if (!sceneManager.undo()) throw Error('Undo stopped early');
+      if (last().position.x !== 20) throw Error('Undo did not restore the original position');
+      for (let i=0; i<12; i++) if (!sceneManager.redo()) throw Error('Redo stopped early');
+      if (last().position.x !== 32) throw Error('Redo did not restore the last position');
+      metrics.historyMs = elapsed(started);
+    }
     await send('finish_test',{passed:true,message:JSON.stringify({dimensions,renderer,inspectMs,orientMs,exportMs,videoMs,metrics,videoBytes:video.length})});
   } catch(error) {
     await send('finish_test',{passed:false,message:String(error)+' '+(error.stack||'')+' '+document.getElementById('export-status')?.textContent});

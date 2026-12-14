@@ -45,6 +45,28 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $tag = $env:TAG
+          # A Mac-only preview has no Windows binaries. Check its entire asset
+          # set and hashes, then verify Windows against the latest stable tag.
+          if ($tag -cmatch '^v\d+\.\d+\.\d+-macos\.\d+$') {
+            $release = gh release view $tag --json isPrerelease,assets | ConvertFrom-Json
+            if (!$release.isPrerelease) { throw 'Expected a macOS prerelease' }
+            $prefix = "STLWarehouse.Studio_$($tag.Substring(1))_arm64"
+            $files = @("$prefix.dmg", "$prefix.app.zip")
+            if (Compare-Object ($files + 'SHA256SUMS') $release.assets.name -CaseSensitive) {
+              throw 'Unexpected macOS preview assets'
+            }
+            $preview = Join-Path $env:RUNNER_TEMP 'macos-preview'
+            gh release download $tag --dir $preview
+            $manifest = foreach ($file in $files) {
+              $hash = (Get-FileHash (Join-Path $preview $file) -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $file"
+            }
+            if (Compare-Object $manifest (Get-Content (Join-Path $preview 'SHA256SUMS')) -CaseSensitive) {
+              throw 'macOS preview checksum mismatch'
+            }
+            "Verified both macOS preview checksums for $tag." >> $env:GITHUB_STEP_SUMMARY
+            $tag = $null
+          }
           if (!$tag) { $tag = gh release view --json tagName --jq .tagName }
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected vMAJOR.MINOR.PATCH' }
           $dir = Join-Path $env:RUNNER_TEMP 'studio-artifacts'

@@ -1,6 +1,6 @@
 # STLWarehouse Studio on macOS
 
-Target release v0.4.0. Development started from [`5bdcc22`](https://github.com/alexzogh/stlwarehouse_studio/commit/5bdcc22459ac27e3bc7433c97e3ee6f365f44550), after the public [Windows v0.3.0 release](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.3.0). The branch retains the shared 0.3.0 package version until the cross-platform release is integrated. File formats and the Windows bundle configuration remain shared.
+Target release v0.4.0. Development started from [`5bdcc22`](https://github.com/alexzogh/stlwarehouse_studio/commit/5bdcc22459ac27e3bc7433c97e3ee6f365f44550), after the public [Windows v0.3.0 release](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.3.0). The [Apple Silicon preview](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.4.0-macos.1) uses a Tauri version override for the Mac build. Shared package manifests remain at 0.3.0 until cross-platform integration. File formats and the Windows bundle configuration remain shared.
 
 ## Build and test on Apple Silicon
 
@@ -22,6 +22,12 @@ APPLE_SIGNING_IDENTITY=- npm run tauri -- build --ci -- --locked
 Clippy suppresses two Rust 1.100 style lints in the existing shared engine and model sorting code. All other warnings are errors.
 
 The last step produces a development `.app` and `.dmg` under `src-tauri/target/release/bundle`. The macOS build targets Apple Silicon and declares macOS 14 as the deployment floor. Hardware qualification on the floor OS is open. The [hosted qualification workflow](../.github/workflows/qualify-macos.yml) exercises the native code and packages on macOS 15 arm64. The desktop test additionally needs a logged-in Mac session with working WKWebView WebGL2.
+
+To reproduce the ad hoc signed preview from the tagged source after installing dependencies, run the following command. The preview has no Developer ID signature or Apple notarization. Gatekeeper may block downloaded copies.
+
+```sh
+APPLE_SIGNING_IDENTITY=- npm run tauri -- build --ci --config '{"version":"0.4.0-macos.1"}' -- --locked
+```
 
 Use the same desktop example to exercise the bundled video fallback on a machine without FFmpeg in the standard installation locations:
 

@@ -137,3 +137,9 @@ assert.equal(sized.boundingBox.max.x,9);
 assert.equal(parseMoves('G1 X10 F600\n; estimated printing time (normal mode) = 45m 25s\n; estimated printing time (silent mode) = 1h',bed).seconds,2725);
 assert.equal(parseMoves('G1 X10 F600\n; model printing time: 30s; total estimated time: 1m 1s',bed).seconds,61);
 assert.equal(calibration([1,2,100].map(elapsed=>({elapsed,seconds:1,source:'slicer'})),'slicer').factor,2);
+
+import { partition, estimateMemory } from '../src/lib/batch.js';
+const files = Array.from({length:100},(_,i)=>({name:i+'.stl',size:80}));
+assert.deepEqual([1,2,3].flatMap(i=>partition(files,i,3)).map(f=>f.name).sort(),files.map(f=>f.name).sort());
+assert.throws(()=>partition(files,0,2));
+assert.ok(estimateMemory(files[0],cube,100,true).gpu>4000);

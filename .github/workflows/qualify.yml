@@ -37,6 +37,7 @@ jobs:
         env:
           TEST_SDF: "1"
       - run: node tools/desktop-test.mjs
+      - run: node tools/restart-test.mjs
       - run: npm run tauri -- build
       - name: Verify legacy MSI upgrade, association and removal, then NSIS install and removal
         run: ./tools/installer-test.ps1

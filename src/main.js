@@ -9,7 +9,7 @@ import { LightingManager, LIGHTING_PRESETS } from './lib/lighting.js';
 import { BackgroundManager, BackgroundTypes } from './lib/background.js';
 import { takeScreenshot, create360Video, render360Video } from './lib/export.js';
 import { digest } from './lib/revisions.js';
-import { runBatch, prepareBatch, batchHistory } from './lib/batch.js';
+import { partition, runBatch, prepareBatch, batchHistory } from './lib/batch.js';
 import { SceneManager, captureScene, restoreScene } from './lib/scene.js';
 import { PrimitiveTypes, makePrimitive } from './lib/build/primitives.js';
 import { booleanObjects, CSG } from './lib/build/boolean.js';
@@ -2833,13 +2833,17 @@ $('btn-batch-run').addEventListener('click', async () => {
     await applyAppearance(batchViewer, batchMaterials, batchLights, batchBackground);
     const videoOptions = videoOptionsFromUI();
     const shots=shotSettings();
-    const job = await prepareBatch(folder, await listModelsInFolder(folder), actions, $('batch-mode').value,
-      [capturePresetState('batch'), videoOptions, batchViewer.importScale,shots]);
+    const worker=+$('batch-worker').value, count=+$('batch-workers').value;
+    const models=partition(await listModelsInFolder(folder),worker,count);
+    const settings=[capturePresetState('batch'), videoOptions, batchViewer.importScale,shots];
+    if (count>1) settings.push({worker,count});
+    const job = await prepareBatch(folder, models, actions, $('batch-mode').value,settings);
     total = job.models.length;
     setStatus($('batch-status'), `Running batch on ${total} model(s)…`);
 
     await runBatch({
       ...job, folder, shots,
+      gpuBytes: Math.max(0, Math.min(131072,+$('batch-gpu').value))*1048576,
       reserveBytes: Math.max(0, Math.min(65536, +$('batch-reserve').value)) * 1048576,
       maxBytes: Math.max(1,Math.min(2048,+$('batch-limit').value||256))*1048576,
       actions,

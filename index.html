@@ -2039,6 +2039,10 @@
                 </select>
               </label>
               <label class="field">Maximum input MiB<input type="number" id="batch-limit" min="1" max="2048" value="256"></label>
+              <label class="field">Estimated GPU limit MiB (0 disables)<input id="batch-gpu" type="number" min="0" max="131072" value="2048"></label>
+              <label class="field">Worker number<input id="batch-worker" type="number" min="1" max="128" value="1"></label>
+              <label class="field">Total workers<input id="batch-workers" type="number" min="1" max="128" value="1"></label>
+              <small>Use the same files and preset on each computer with a different worker number.</small>
               <label class="field" title="Desktop checks available system RAM before loading each file. Zero disables the check.">RAM reserve MiB<input type="number" id="batch-reserve" min="0" max="65536" step="128" value="512"></label>
               <details><summary>Product shot list</summary>
                 <label><input type="checkbox" id="shot-enabled"> Use for image batches</label>

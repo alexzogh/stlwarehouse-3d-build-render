@@ -22,6 +22,39 @@
     const elapsed = start => Math.round(performance.now() - start);
     const metrics = {};
     const click=id=>document.getElementById(id).click();
+    const saveTestFile = async (destination, data) => {
+      const descriptor = new TextEncoder().encode(JSON.stringify(destination));
+      const headers = {'x-studio-output': btoa(String.fromCharCode(...descriptor))};
+      await send('write_output', data, {headers});
+    };
+    const phase = __RESTART__;
+    if (phase) {
+      const input=folder+'/Bâtch fixtures #1';
+      if (phase==='interrupt') {
+        for (const width of [10,20,30]) {
+          const data=texture.objectToBinarySTL(new THREE.Mesh(new THREE.BoxGeometry(width,20,40)));
+          await saveTestFile({kind:'Batch',folder:input,name:width+'.stl'},new Uint8Array(data));
+        }
+      } else {
+        const [job]=await send('queue_load',{});
+        if(Object.keys(job.proofs).length!==1) throw Error('Expected one durable job');
+        document.getElementById('batch-mode').value='resume';
+      }
+      click('btn-batch-folder');
+      await wait(()=>status('batch-status').includes('3 model(s) found'));
+      document.getElementById('batch-actions').value='screenshot';
+      document.getElementById('shot-enabled').checked=true;
+      document.getElementById('shot-views').value='iso';
+      document.getElementById('shot-size').value='2048';
+      click('btn-batch-run');
+      await wait(()=>status('batch-status').includes('succeeded') || !document.getElementById('btn-batch-run').disabled);
+      if(!status('batch-status').includes('2/2 succeeded')) throw Error(status('batch-status'));
+      const [job]=await send('queue_load',{});
+      if(Object.keys(job.proofs).length!==3) throw Error('Resume incomplete');
+      for(const proof of Object.values(job.proofs)) for(const output of proof.outputs)
+        if(await send('file_digest',{path:output.path})!==output.hash) throw Error('Bad resumed image');
+      return send('finish_test',{message:'Interrupted batch recovered and verified',passed:true});
+    }
     const box=new THREE.Mesh(new THREE.BoxGeometry(100,40,30));
     const stl = texture.objectToBinarySTL(box);
     let started = performance.now();
@@ -86,11 +119,6 @@
     await wait(()=>status('studio-message').includes('Original hidden'));
     const size=new THREE.Box3().setFromObject(viewer.selected).getSize(new THREE.Vector3());
     if(Math.abs(size.x-75)>0.001||!sceneManager.undo()) throw Error('Mixed modifier order or undo failed '+size.x);
-    const saveTestFile = async (destination, data) => {
-      const descriptor = new TextEncoder().encode(JSON.stringify(destination));
-      const headers = {'x-studio-output': btoa(String.fromCharCode(...descriptor))};
-      await send('write_output', data, {headers});
-    };
     const gl = viewer.renderer.getContext();
     if (!(gl instanceof WebGL2RenderingContext)) throw Error('WebGL2 required');
     const gpu = gl.getExtension('WEBGL_debug_renderer_info');

@@ -101,6 +101,47 @@ export async function prepareBatch(folder, models, actions, mode, settings) {
   };
 }
 
+// Filename partitioning keeps independently mounted copies on the same shard.
+export function partition(models, worker, count) {
+  if (![worker,count].every(Number.isInteger) || worker<1 || worker>count || count>128)
+    throw Error('Choose worker 1 through worker count (maximum 128)');
+  return models.filter(model=>{
+    let hash=2166136261;
+    for (const byte of new TextEncoder().encode(model.name.normalize('NFC')))
+      hash=Math.imul(hash^byte,16777619);
+    return (hash>>>0)%count===worker-1;
+  });
+}
+
+export function estimateMemory(model, root, pixels, video) {
+  const buffers = new Set(), textures = new Set();
+  let gpu = pixels * (video ? 40 : 24);
+  root?.traverse(o=>{
+    if(!o.geometry) return;
+    for(const attr of [...Object.values(o.geometry.attributes),o.geometry.index])
+      if(attr?.array) buffers.add(attr.array.buffer);
+    for(const m of [o.material].flat()) for(const t of Object.values(m || {}))
+      if(t?.isTexture) textures.add(t);
+  });
+  for (const buffer of buffers) gpu+=buffer.byteLength;
+  for (const t of textures) gpu+=(t.image?.width||0)*(t.image?.height||0)*6;
+  const decode = root ? 0 : (model.size||0)*(/\.3mf$/i.test(model.name)?12:4);
+  return {gpu, ram:decode+pixels*(video?64:16)};
+}
+
+class BudgetPause extends Error {}
+async function checkBudget(options,model,root) {
+  const video = options.actions?.includes(BatchActions.VIDEO360);
+  const {shots,videoOptions:v}=options;
+  const pixels=Math.max((shots?.size||1600)*(shots?.height||shots?.size||1200),
+    video ? (v?.width||1920)*(v?.height||1080) : 0);
+  const {ram,gpu}=estimateMemory(model,root,pixels,video);
+  if (options.gpuBytes>0 && gpu>options.gpuBytes)
+    throw new BudgetPause('Batch paused at '+model.name+' · estimated GPU use '+Math.ceil(gpu/1048576)+' MiB exceeds budget');
+  if (desktopEngine() && options.reserveBytes>0 && await invoke('memory_available') < options.reserveBytes+ram)
+    throw new BudgetPause('Batch paused at '+model.name+' · free RAM or lower reserve and resume');
+}
+
 export async function runBatch(options) {
   const {
     folder,
@@ -122,12 +163,7 @@ export async function runBatch(options) {
   for (let i = 0; i < models.length; i++) {
     if (signal?.aborted) break;
     const model = models[i];
-    if (desktopEngine() && options.reserveBytes > 0) {
-      const available = await invoke('memory_available');
-      if (available < options.reserveBytes + model.size)
-        throw Error('Batch paused before ' + model.name + ' · ' + Math.floor(available / 1048576) +
-          ' MiB RAM available. Free memory or lower the reserve, then choose Resume.');
-    }
+    await checkBudget(options,model);
     onModelStart?.(model, i, models.length);
 
     const outputs = [];
@@ -167,6 +203,7 @@ export async function runBatch(options) {
           const shots = options.shots;
           for (const view of shots?.views || ['render']) {
             if (signal?.aborted) break;
+            await checkBudget(options,model,viewer.model);
             if (shots) frame(view, shots.size/(shots.height||shots.size));
             const blob = shots
               ? await viewer.captureFrameSized(shots.size, shots.height||shots.size)
@@ -182,6 +219,7 @@ export async function runBatch(options) {
           }
           onModelProgress?.(model, i, models.length, action, 1);
         } else if (action === BatchActions.VIDEO360) {
+          await checkBudget(options,model,viewer.model);
           if (options.shots) frame('iso', videoOptions.width / videoOptions.height || 1);
           const mp4 = await render360Video(viewer, {
             ...videoOptions,
@@ -201,6 +239,7 @@ export async function runBatch(options) {
       results.push({ model, ok: true, outputs });
     } catch (e) {
       if (signal?.aborted) break;
+      if (e instanceof BudgetPause) throw e;
       await options.record?.(model, 'failed');
       onModelError?.(model, i, models.length, e);
       results.push({ model, ok: false, error: String(e?.message ?? e) });

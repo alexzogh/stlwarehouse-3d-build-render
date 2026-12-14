@@ -3,7 +3,8 @@
 // holes add geometry, undo restores, UI wiring + help dots, no console errors.
 import puppeteer from 'puppeteer-core';
 
-const CHROME = 'C:\\Users\\alex\\.cache\\puppeteer\\chrome\\win64-158.0.8127.91\\chrome-win64\\chrome.exe';
+import { chromePath } from './chrome-path.mjs';
+const CHROME = chromePath();
 const URL = 'http://localhost:4174';
 
 const browser = await puppeteer.launch({
@@ -11,9 +12,8 @@ const browser = await puppeteer.launch({
   headless: 'new',
   args: [
     '--no-sandbox',
-    '--use-gl=swiftshader',
+    '--use-angle=swiftshader',
     '--enable-unsafe-swiftshader',
-    '--user-data-dir=C:\\Users\\alex\\AppData\\Local\\Temp\\opencode\\sbr-hollow-profile',
     '--disable-gpu-sandbox',
   ],
 });

@@ -18,15 +18,29 @@
     const {viewer, THREE,texture} = window.__psv;
     const status=id=>document.getElementById(id).textContent;
     if (typeof ipc.transformCallback!=='function') throw Error('Desktop engine unavailable');
+    const mac = /^Mac/.test(navigator.platform);
+    const elapsed = start => Math.round(performance.now() - start);
+    const metrics = {};
     const click=id=>document.getElementById(id).click();
     const box=new THREE.Mesh(new THREE.BoxGeometry(100,40,30));
-    await viewer.loadModel(texture.objectToBinarySTL(box),'box.stl');
+    const stl = texture.objectToBinarySTL(box);
+    let started = performance.now();
+    await viewer.loadModel(stl,'box.stl');
+    metrics.stlImportMs = elapsed(started);
+    started = performance.now();
     click('btn-export-3mf');
     await wait(()=>status('export-status').includes('Exported'));
+    metrics.small3mfExportMs = elapsed(started);
     const bytes=await send('read_model_bytes',{path:folder+'/scene.3mf'});
+    started = performance.now();
     const {object}=await viewer.parseModelData(bytes,'box.3mf');
+    metrics.small3mfImportMs = elapsed(started);
     const dimensions=new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3()).toArray();
     if (String(dimensions)!=='100,40,30') throw Error('Incorrect dimensions '+dimensions);
+    const objText = window.__psv.batch2.exporters.objectToOBJ(box);
+    const obj = await viewer.parseModelData(objText,'box.obj');
+    const objDimensions = new THREE.Box3().setFromObject(obj.object).getSize(new THREE.Vector3()).toArray();
+    if (String(objDimensions)!=='100,40,30') throw Error('Incorrect OBJ dimensions '+objDimensions);
     click('btn-project-save');
     await wait(()=>status('project-status').includes('Saved'));
     click('btn-project-open');
@@ -34,14 +48,16 @@
     const {sceneManager}=window.__psv;
     async function tool(id, statusId, expected) {
       document.getElementById(statusId).textContent='';
-      click(id);
+      (typeof id === 'string' ? document.getElementById(id) : id).click();
       await wait(()=>status(statusId).includes(expected)||/fail|error/i.test(status(statusId)));
       if (!status(statusId).includes(expected)) throw Error(status(statusId));
     }
     viewer.setSelected(viewer.getObjects()[0]);
     await tool('btn-repair','modify-status','Repaired');
     await tool('btn-densify','densify-status','Densified');
+    started = performance.now();
     await tool('btn-meshopt-simplify','modify-status','Simplified');
+    metrics.simplifyMs = elapsed(started);
     if(!sceneManager.undo()||!sceneManager.undo()||!sceneManager.undo()) throw Error('Geometry undo failed');
     const second=new THREE.Mesh(new THREE.BoxGeometry(40,40,40));
     second.position.x=45;
@@ -50,7 +66,9 @@
     const first=sceneManager.list().find(item=>item.object!==second);
     const select=document.getElementById('boolean-with');
     select.replaceChildren(new Option('Box',String(first.id)));
+    started = performance.now();
     await tool('btn-bool-union','modify-status','done');
+    metrics.unionMs = elapsed(started);
     if(viewer.getObjects().length!==1 || !sceneManager.undo() || !sceneManager.undo()) throw Error('Boolean undo failed');
     viewer.setSelected(viewer.getObjects()[0]);
     document.getElementById('hollow-drains').checked=true;
@@ -68,8 +86,69 @@
     await wait(()=>status('studio-message').includes('Original hidden'));
     const size=new THREE.Box3().setFromObject(viewer.selected).getSize(new THREE.Vector3());
     if(Math.abs(size.x-75)>0.001||!sceneManager.undo()) throw Error('Mixed modifier order or undo failed '+size.x);
+    const saveTestFile = async (destination, data) => {
+      const descriptor = new TextEncoder().encode(JSON.stringify(destination));
+      const headers = {'x-studio-output': btoa(String.fromCharCode(...descriptor))};
+      await send('write_output', data, {headers});
+    };
+    const gl = viewer.renderer.getContext();
+    if (!(gl instanceof WebGL2RenderingContext)) throw Error('WebGL2 required');
+    const gpu = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = gl.getParameter(gpu ? gpu.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    if (mac) {
+      document.getElementById('samples').value = 2;
+      const started = performance.now();
+      await tool([...document.querySelectorAll('button')].find(b =>
+        b.textContent === 'Path trace ISO view to PNG'), 'studio-message', 'Saved');
+      metrics.traceMs = elapsed(started);
+      const traced = await send('read_model_bytes',{path:folder+'/studio.png'});
+      const bitmap = await createImageBitmap(new Blob([traced],{type:'image/png'}));
+      const sample = document.createElement('canvas');
+      sample.width = sample.height = 32;
+      const painter = sample.getContext('2d');
+      painter.drawImage(bitmap,0,0,32,32);
+      bitmap.close();
+      const pixels = painter.getImageData(0,0,32,32).data;
+      const colors = new Set();
+      for (let i=0; i<pixels.length; i+=4) colors.add(pixels[i]+256*pixels[i+1]+65536*pixels[i+2]);
+      if (colors.size < 8) throw Error('Path trace produced a nearly uniform image');
+      metrics.traceColors = colors.size;
+      if (!await send('video_begin',{fps:4})) throw Error('Native FFmpeg is unavailable');
+      await send('video_end',{cancel:true});
+    }
+    const videoStart = performance.now();
     const video=await window.__psv.render360Video(viewer,{width:160,height:120,duration:1,fps:4});
+    const videoMs = elapsed(videoStart);
     if(String.fromCharCode(...video.slice(4,8))!=='ftyp') throw Error('Invalid video');
+    if (mac) {
+      await saveTestFile({kind:'Dialog',name:'turntable.mp4'}, video);
+      const input = folder + '/Bâtch fixtures #1';
+      for (const [i,width] of [10,20,30].entries()) {
+        const part = new THREE.Mesh(new THREE.BoxGeometry(width,20,40));
+        const data = texture.objectToBinarySTL(part);
+        await saveTestFile({kind:'Batch',folder:input,name:'Part ' + i + '.stl'}, new Uint8Array(data));
+      }
+      started = performance.now();
+      await send('catalog_scan',{folder:input});
+      const index = await send('catalog_page',{query:'part',offset:0});
+      metrics.catalogMs = elapsed(started);
+      if (index.total !== 3) throw Error('Native catalog returned '+index.total+' files');
+      const original = viewer.getObjects()[0];
+      const selection = viewer.selected;
+      click('btn-batch-folder');
+      await wait(()=>status('batch-status').includes('3 model(s) found'));
+      document.getElementById('batch-actions').value = 'screenshot';
+      document.getElementById('shot-enabled').checked = true;
+      document.getElementById('shot-views').value = 'iso';
+      document.getElementById('shot-size').value = '2048';
+      started = performance.now();
+      await tool('btn-batch-run','batch-status','3/3 succeeded');
+      metrics.batchMs = elapsed(started);
+      if (viewer.getObjects()[0] !== original || viewer.selected !== selection)
+        throw Error('Batch altered the active editor scene');
+      document.getElementById('batch-mode').value = 'resume';
+      await tool('btn-batch-run','batch-status','No matching models');
+    }
     const sphere=new THREE.Mesh(new THREE.SphereGeometry(50,1024,512));
     viewer.addObject(sphere,'Sphere',{fit:true});
     viewer.setSelected(sphere);
@@ -82,7 +161,7 @@
     click('btn-orient-suggest');
     await wait(()=>status('orient-status').includes('Suggestion ready'));
     const orientMs=Math.round(performance.now()-orientStart);
-    const started=performance.now();
+    started=performance.now();
     click('btn-export-3mf');
     await wait(()=>status('export-status').includes('Exported'));
     const exportMs=Math.round(performance.now()-started);
@@ -97,7 +176,7 @@
     }
     await tool('btn-project-open','project-status','Opened');
     if(viewer.getObjects().at(-1).position.x!==20) throw Error('Incremental transform did not round trip');
-    await send('finish_test',{passed:true,message:JSON.stringify({dimensions,inspectMs,orientMs,exportMs,videoBytes:video.length})});
+    await send('finish_test',{passed:true,message:JSON.stringify({dimensions,renderer,inspectMs,orientMs,exportMs,videoMs,metrics,videoBytes:video.length})});
   } catch(error) {
     await send('finish_test',{passed:false,message:String(error)+' '+(error.stack||'')+' '+document.getElementById('export-status')?.textContent});
   }

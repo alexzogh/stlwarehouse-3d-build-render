@@ -5,6 +5,10 @@ export function getCliArgs() {
   return invoke('get_cli_args');
 }
 
+export function takeOpenProjects() {
+  return invoke('take_open_projects');
+}
+
 export function logFromFrontend(message) {
   return invoke('log_from_frontend', { message }).catch(() => {});
 }

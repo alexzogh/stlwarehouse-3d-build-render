@@ -2,10 +2,12 @@
 //! No shell, user-supplied command line, or persistent video scratch directory.
 use std::{
     io::Write,
-    path::PathBuf,
     process::{Child, Command, Stdio},
     sync::Mutex,
 };
+
+#[cfg(any(windows, target_os = "macos"))]
+use std::path::PathBuf;
 
 struct Job {
     child: Child,
@@ -19,6 +21,14 @@ impl Drop for Job {
 }
 static VIDEO: Mutex<Option<Job>> = Mutex::new(None);
 
+#[cfg(target_os = "macos")]
+pub(crate) fn cancel_active() {
+    if let Ok(mut slot) = VIDEO.try_lock() {
+        let _ = slot.take();
+    }
+}
+
+#[cfg(windows)]
 fn executable() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -31,6 +41,38 @@ fn executable() -> Option<PathBuf> {
         candidates.push(root.join("Microsoft/WinGet/Links/ffmpeg.exe"));
     }
     candidates.into_iter().find(|p| p.is_file())
+}
+
+#[cfg(target_os = "macos")]
+fn executable() -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+
+    // Finder launches commonly inherit only system PATH entries.
+    let adjacent = std::env::current_exe()
+        .ok()
+        .map(|exe| exe.with_file_name("ffmpeg"));
+    let prefixes = ["/opt/homebrew/bin", "/opt/local/bin", "/usr/local/bin"];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    adjacent
+        .into_iter()
+        .chain(
+            prefixes
+                .into_iter()
+                .map(PathBuf::from)
+                .chain(std::env::split_paths(&path))
+                .filter(|dir| dir.is_absolute())
+                .map(|dir| dir.join("ffmpeg")),
+        )
+        .find(|candidate| {
+            candidate.metadata().is_ok_and(|metadata| {
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            })
+        })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn executable() -> Option<std::path::PathBuf> {
+    None
 }
 
 #[tauri::command]

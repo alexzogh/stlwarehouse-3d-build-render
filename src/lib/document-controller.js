@@ -69,6 +69,14 @@ export function installDocumentController({
     } finally { button.disabled = false; }
   });
 
+  async function openProjectPath(path) {
+    setStatus($('project-status'), 'Opening…');
+    const bytes = await readModelBytes(path);
+    await restoreProject(bytes, 'Open project');
+    projectDirty = false;
+    setStatus($('project-status'), `Opened: ${baseName(path)} (${sceneManager.list().length} objects)`);
+  }
+
   $('btn-project-open').addEventListener('click', async () => {
     try {
       if (!inTauri) {
@@ -90,11 +98,7 @@ export function installDocumentController({
       }
       const path = await pickProjectFile();
       if (!path) return;
-      setStatus($('project-status'), 'Opening…');
-      const bytes = await readModelBytes(path);
-      await restoreProject(bytes, 'Open project');
-      projectDirty = false;
-      setStatus($('project-status'), `Opened: ${baseName(path)} (${sceneManager.list().length} objects)`);
+      await openProjectPath(path);
     } catch (e) {
       setStatus($('project-status'), `Open failed: ${e.message}`, true);
     }
@@ -142,5 +146,5 @@ export function installDocumentController({
       setStatus($('project-status'), 'Recovery failed: ' + error.message, true);
     }
   }
-  return { markEdited, projectBytes, restoreProject, startAutosave, restoreAutosaveIfNeeded };
+  return { markEdited, projectBytes, restoreProject, openProjectPath, startAutosave, restoreAutosaveIfNeeded };
 }

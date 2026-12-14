@@ -1,18 +1,15 @@
 import puppeteer from 'puppeteer-core';
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { chromePath } from './chrome-path.mjs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 const output = process.env.QUALIFICATION_OUT || '.qualification-local';
-const path =
-  process.env.CHROME_PATH ||
-  [
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  ].find(existsSync);
+
 const browser = await puppeteer.launch({
-  executablePath: path,
+  executablePath: chromePath(),
   protocolTimeout: 480000,
-  args: ['--enable-gpu', '--use-angle=d3d11', '--enable-precise-memory-info'],
+  args: ['--enable-gpu', '--enable-precise-memory-info',
+    ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])],
 });
 try {
   const page = await browser.newPage();

@@ -30,7 +30,10 @@ async fn test_output(
         return batch::write_output(app, request).await;
     }
     let name = meta["name"].as_str().unwrap();
-    assert!(matches!(name, "scene.3mf" | "project.swh"));
+    assert!(matches!(
+        name,
+        "scene.3mf" | "project.swh" | "studio.png" | "turntable.mp4"
+    ));
     let path = std::path::PathBuf::from(std::env::var("STUDIO_TEST_DIR").unwrap()).join(name);
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("No bytes".into());
@@ -64,6 +67,14 @@ mod timed {
 fn test_pick() -> String {
     format!("{}/project.swh", std::env::var("STUDIO_TEST_DIR").unwrap())
 }
+#[tauri::command(rename = "pick_folder")]
+fn test_pick_folder() -> String {
+    format!(
+        "{}/Bâtch fixtures #1",
+        std::env::var("STUDIO_TEST_DIR").unwrap()
+    )
+}
+
 fn main() {
     let directory = std::env::var("STUDIO_TEST_DIR").expect("Use tools/desktop-test.mjs");
     let script = include_str!("../../tools/desktop-fixture.js").replace(
@@ -71,19 +82,26 @@ fn main() {
         &serde_json::to_string(&directory).unwrap(),
     );
     let mut context = tauri::generate_context!();
-    context.config_mut().app.windows[0].visible = false;
+    context.config_mut().app.windows[0].visible = cfg!(target_os = "macos");
+    #[cfg(target_os = "macos")]
+    {
+        context.config_mut().app.windows[0].incognito = true;
+    }
     tauri::Builder::default()
-        .manage(AppState {
-            cli: Mutex::new(CliArgs::default()),
-        })
+        .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             get_cli_args,
+            take_open_projects,
             video::video_begin,
             video::video_frame,
             video::video_end,
             timed::measure,
             test_output,
             test_pick,
+            test_pick_folder,
+            batch::list_models_in_folder,
+            catalog::catalog_scan,
+            catalog::catalog_page,
             batch::read_model_bytes,
             batch::file_digest,
             presets::list_presets,
@@ -95,5 +113,5 @@ fn main() {
             }
         })
         .run(context)
-        .expect("WebView2 failed");
+        .expect("Desktop webview failed");
 }

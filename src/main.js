@@ -86,7 +86,7 @@ import {
 } from './lib/progress.js';
 import './lib/help.js';
 import {
-  getCliArgs, logFromFrontend, saveDiag, openUrl,
+  getCliArgs, takeOpenProjects, logFromFrontend, saveDiag, openUrl,
   listPresets, loadPreset, savePreset, deletePreset,
   listModelsInFolder, readModelFile, readModelBytes,
   pickFolder, pickModelFile, pickImageFile, saveOutputFile,
@@ -1102,7 +1102,7 @@ async function saveBytes(bytes, defaultName) {
   return defaultName;
 }
 
-const { markEdited, projectBytes, restoreProject, startAutosave, restoreAutosaveIfNeeded } =
+const { markEdited, projectBytes, restoreProject, openProjectPath, startAutosave, restoreAutosaveIfNeeded } =
   installDocumentController({ viewer, sceneManager, inTauri, setStatus, saveBytes, baseName,
     bedMmPerUnit, refreshBed, refreshAll, refreshObjectList });
 
@@ -3950,6 +3950,26 @@ timelineModal.addEventListener('click', (e) => {
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
+async function listenForMacProjects() {
+  let pending = Promise.resolve();
+  const drain = () => {
+    pending = pending.then(async () => {
+      for (const path of await takeOpenProjects()) {
+        if (viewer.getObjects().length &&
+            !window.confirm(`Open ${baseName(path)} and replace the current scene?`)) continue;
+        try {
+          await openProjectPath(path);
+        } catch (error) {
+          setStatus($('project-status'), `Open failed: ${error.message}`, true);
+        }
+      }
+    }).catch(error => logFromFrontend(`Finder open failed: ${error}`));
+    return pending;
+  };
+  window.addEventListener('studio-open-projects', drain);
+  await drain();
+}
+
 async function boot() {
   // Surface the WebGL renderer (GPU vs software) as soon as the UI is up.
   reportRendererInfo();
@@ -3996,6 +4016,7 @@ async function boot() {
     logFromFrontend(`boot error: ${e}`);
   }
 
+  if (inTauri && /^Mac/.test(navigator.platform)) await listenForMacProjects();
   startAutosave();
   await restoreAutosaveIfNeeded();
 

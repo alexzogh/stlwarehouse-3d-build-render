@@ -130,7 +130,7 @@ pub async fn write_output(
     tauri::async_runtime::spawn_blocking(move || match destination {
         Destination::Dialog { name } => save_output_file(app, name, &data),
         Destination::Batch { folder, name } => save_batch_output(folder, name, &data).map(Some),
-        Destination::Slicer { slicer } => open_in_slicer(slicer, &data).map(Some),
+        Destination::Slicer { slicer } => crate::slicer::open(&slicer, &data).map(Some),
     })
     .await
     .map_err(|e| e.to_string())?
@@ -225,98 +225,6 @@ pub async fn pick_image_file(app: tauri::AppHandle) -> Result<Option<String>, St
         _ => None,
     })
 }
-/// Keep the executable and arguments under native control. Only send the
-/// generated document to a supported local installation.
-fn open_in_slicer(slicer: String, bytes: &[u8]) -> Result<String, String> {
-    use std::io::Write;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    let programs = std::env::var_os("ProgramFiles").ok_or("Windows Program Files unavailable")?;
-    let exe = slicer_path(std::path::Path::new(&programs), &slicer)
-        .ok_or_else(|| format!("{slicer} unavailable. Export a 3MF and open it manually."))?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| e.to_string())?;
-    let path = std::env::temp_dir().join(format!("studio-{}.3mf", stamp.as_nanos()));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|e| e.to_string())?;
-    file.write_all(bytes).map_err(|e| e.to_string())?;
-    drop(file);
-    std::process::Command::new(exe)
-        .arg(&path)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().into_owned())
-}
-
-fn slicer_path(programs: &std::path::Path, slicer: &str) -> Option<PathBuf> {
-    let relative = match slicer {
-        "OrcaSlicer" => "OrcaSlicer/orca-slicer.exe",
-        "Bambu Studio" => "Bambu Studio/bambu-studio.exe",
-        "PrusaSlicer" => "Prusa3D/PrusaSlicer/prusa-slicer.exe",
-        "Cura" => "UltiMaker Cura/UltiMaker-Cura.exe",
-        _ => return None,
-    };
-    let path = programs.join(relative);
-    if path.is_file() {
-        return Some(path);
-    }
-    if slicer != "Cura" {
-        return None;
-    }
-    // Versioned installations coexist. Sort numerically so 5.10 wins over 5.9.
-    std::fs::read_dir(programs)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str()?.to_ascii_lowercase();
-            let suffix = name.strip_prefix("ultimaker cura ")?;
-            let parts = suffix
-                .split('.')
-                .map(str::parse::<u32>)
-                .collect::<Result<Vec<_>, _>>()
-                .ok()?;
-            let exe = entry.path().join("Ultimaker-Cura.exe");
-            exe.is_file().then_some((parts, exe))
-        })
-        .max_by_key(|(version, _)| version.clone())
-        .map(|(_, exe)| exe)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cura_detects_latest_complete_version() {
-        let dir = tempfile::tempdir().unwrap();
-        for version in ["5.9", "5.10", "6.0", "testing"] {
-            let folder = dir.path().join(format!("Ultimaker Cura {version}"));
-            fs::create_dir(&folder).unwrap();
-            if version != "6.0" {
-                fs::write(folder.join("Ultimaker-Cura.exe"), []).unwrap();
-            }
-        }
-        assert_eq!(
-            slicer_path(dir.path(), "Cura"),
-            Some(dir.path().join("Ultimaker Cura 5.10/Ultimaker-Cura.exe"))
-        );
-        assert_eq!(slicer_path(dir.path(), "unsupported"), None);
-    }
-
-    #[test]
-    #[ignore = "Requires all four supported Windows desktop slicers"]
-    fn installed_slicers() {
-        let root = PathBuf::from(std::env::var_os("ProgramFiles").unwrap());
-        for name in ["OrcaSlicer", "Bambu Studio", "PrusaSlicer", "Cura"] {
-            assert!(slicer_path(&root, name).is_some(), "{name} missing");
-        }
-    }
-}
-
 /// Return the digest and model in one read so a concurrent edit cannot mismatch them.
 #[tauri::command]
 pub async fn index_model(path: String) -> Result<tauri::ipc::Response, String> {

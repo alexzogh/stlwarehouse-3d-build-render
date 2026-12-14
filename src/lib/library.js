@@ -161,22 +161,33 @@ export function installLibrary(
       const browser = document.createElement('details');
       browser.className = 'studio-tools';
       browser.innerHTML = `<summary>Large library browser</summary>
-       <button class="btn">Scan folder and subfolders</button>
+       <button class="btn">Add folder and subfolders</button>
+       <select aria-label="Indexed folder"><option value="">All saved folders</option></select>
+       <button class="btn" disabled>Refresh folder</button>
+       <button class="btn" disabled>Forget folder</button>
+       <small>Local snapshots include file paths. Refresh after changing files. Offline files remain searchable.</small>
        <input type="search" placeholder="Filter model paths" aria-label="Filter model paths">
        <output></output><div></div>
        <button class="btn" disabled>Previous</button><button class="btn" disabled>Next</button>`;
       search.before(browser);
-      const [scanTree, prev, next] = browser.querySelectorAll('button');
-      const field = browser.querySelector('input'),
+      const [scanTree, refresh, forget, prev, next] = browser.querySelectorAll('button');
+      const roots = browser.querySelector('select'),
+        field = browser.querySelector('input'),
         status = browser.querySelector('output'),
         list = browser.querySelector('div');
       let offset = 0,
         requestId = 0,
         timeout;
-      async function showPage() {
+      async function showPage(folder = roots.value) {
         const n = ++requestId;
-        const result = await invoke('catalog_page', { query: field.value, offset });
+        const result = await invoke('catalog_page', { query: field.value, offset, root: folder || null });
         if (n !== requestId) return;
+        roots.replaceChildren(new Option('All saved folders', ''));
+        for (const row of result.roots) {
+          roots.add(new Option(row.path + ' · ' + new Date(row.time * 1000).toLocaleString(), row.path));
+        }
+        roots.value = folder;
+        refresh.disabled = forget.disabled = !roots.value;
         status.textContent =
           result.total + ' matching of ' + result.indexed + ' files Â· ' + result.skipped + ' read errors';
         prev.disabled = !offset;
@@ -196,22 +207,35 @@ export function installLibrary(
           list.append(button);
         }
       }
-      scanTree.onclick = () =>
-        run(async () => {
-          const folder = await pickFolder();
-          if (!folder) return;
-          scanTree.disabled = true;
-          status.textContent = 'Reading model paths. The index stays in memory for this session.';
-          try {
-            await invoke('catalog_scan', { folder });
-            offset = 0;
-            await showPage();
-          } catch (e) {
-            status.textContent = String(e);
-          } finally {
-            scanTree.disabled = false;
-          }
-        });
+      async function update(folder, remove = false) {
+        if (!folder) return;
+        ++requestId;
+        clearTimeout(timeout);
+        scanTree.disabled = refresh.disabled = forget.disabled = roots.disabled = field.disabled =
+          prev.disabled = next.disabled = true;
+        status.textContent = remove ? 'Removing index…' : 'Indexing model paths locally…';
+        try {
+          await invoke(remove ? 'catalog_forget' : 'catalog_scan', { folder });
+          offset = 0;
+          await showPage(remove ? '' : folder);
+        } catch (error) {
+          await showPage();
+          status.textContent = String(error) + ' · ' + status.textContent;
+        } finally {
+          scanTree.disabled = roots.disabled = field.disabled = false;
+          refresh.disabled = forget.disabled = !roots.value;
+        }
+      }
+      scanTree.onclick = () => run(async () => update(await pickFolder()));
+      refresh.onclick = () => run(() => update(roots.value));
+      forget.onclick = () => {
+        if (confirm('Forget this local index? Files will stay on disk.\n' + roots.value))
+          run(() => update(roots.value, true));
+      };
+      roots.onchange = () => { offset = 0; run(showPage); };
+      browser.ontoggle = () => {
+        if (browser.open && !scanTree.disabled) run(showPage);
+      };
       field.oninput = () => {
         clearTimeout(timeout);
         offset = 0;

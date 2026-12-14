@@ -190,6 +190,7 @@ pub fn run() {
             batch::list_models_in_folder,
             catalog::catalog_scan,
             catalog::catalog_page,
+            catalog::catalog_forget,
             batch::read_model_file,
             batch::read_model_bytes,
             batch::file_digest,

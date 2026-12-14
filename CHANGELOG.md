@@ -2,6 +2,22 @@
 
 All notable changes to STLWarehouse Studio are documented in this file. Dates are the release tag dates. The project follows semantic versioning and is licensed under the [GNU Affero General Public License v3.0](LICENSE).
 
+## 0.4.0 · unreleased
+
+- Store multiple catalog snapshots on disk. Add offline path search, file size and format filters, and saved searches.
+- Persist each desktop batch result and check available system RAM between models.
+- Protect the previous recovery copy if the current autosave is damaged. Export individual checkpoints or delete them with shared-block cleanup.
+- Edit a document field on a source 3MF copy. Review standard export losses across imported packages and optionally keep supported document fields.
+- Exchange generated projects between Apple Silicon and Windows in CI. Check versions across manifests and prepare paired packages locally.
+
+## 0.4.0-macos.1 · Apple Silicon preview
+
+Added native ARM64 support, Finder opening, slicer and video integration and macOS qualification. The [preview](https://github.com/alexzogh/stlwarehouse_studio/releases/tag/v0.4.0-macos.1) is ad hoc signed.
+
+## 0.3.0
+
+Added verified export, plate planning, project checkpoints, surface and print tools, a paged catalog, batch resume and product shot lists. See the [Windows qualification record](QUALIFICATION-0.3.0.md).
+
 ## 0.2.1 — 2026-12-12
 
 Renamed from *STLWarehouse 3D Build & Render* to **STLWarehouse Studio** and re-architected from a three-section build/render tool into a print-preparation pipeline organized around five workspaces: Library, Build, Surface, Print, and Studio.

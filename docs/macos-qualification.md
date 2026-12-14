@@ -16,35 +16,56 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --features custom
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features custom-protocol -- -D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::unnecessary_sort_by
 npm run test:engine
 npm run test:desktop
-npm run tauri -- build --ci --no-sign
+APPLE_SIGNING_IDENTITY=- npm run tauri -- build --ci -- --locked
 ```
 
 Clippy suppresses two Rust 1.100 style lints in the existing shared engine and model sorting code. All other warnings are errors.
 
 The last step produces a development `.app` and `.dmg` under `src-tauri/target/release/bundle`. The macOS build targets Apple Silicon and declares macOS 14 as the deployment floor. Hardware qualification on the floor OS is open. The [hosted qualification workflow](../.github/workflows/qualify-macos.yml) exercises the native code and packages on macOS 15 arm64. The desktop test additionally needs a logged-in Mac session with working WKWebView WebGL2.
 
+Use the same desktop example to exercise the bundled video fallback on a machine without FFmpeg in the standard installation locations:
+
+```sh
+studio_node="$(command -v node)"
+STUDIO_TEST_VIDEO_FALLBACK=1 PATH=/usr/bin:/bin:/usr/sbin:/sbin "$studio_node" tools/desktop-test.mjs
+```
+
 Use `CHROME_PATH` if the browser qualification should use a specific Chromium executable. Start `npm run preview -- --port 4174 --strictPort` and, in a second shell, run `TEST_BATCH=1 TEST_TRACE=1 TEST_VIDEO=1 node tools/run-browser-tests.mjs`. The browser suites use simulated native file I/O. The desktop fixture uses real Rust IPC, temporary files and folder indexing, plus an isolated WKWebView profile. It substitutes predictable paths for dialog selections.
+
+## Verified on the M4
+
+- Native Rust tests exercised Manifold Boolean and split operations, meshoptimizer simplification and atomic writes. The engine reopened a colored and reflected 3MF five times in each of six units, with millimeter dimensions checked on every reopen. Component transforms and external package paths also passed.
+- The Chromium suite passed all 14 cases with the extended render, video and batch options. The extended batch used 32 inputs, a simulated read failure and a retry/resume sequence. It verified output count, selection isolation, and 20 saved shots plus 20 thumbnails.
+- The native WKWebView runs reported Apple GPU. It reopened a 100 × 40 × 30 mm scene, restored an incremental project transform, verified a stored batch output digest and ran the native encoder. It used a disposable three-model folder with real disk writes for batch screenshots, thumbnails and checksum-based resume. Twelve transforms of a 1,046,528-triangle mesh reused one stored geometry snapshot through undo and redo.
+- The desktop suite produced H.264 turntables at 1920 × 1080 with both the native and bundled encoders. The bundled test hid native FFmpeg through a system-only PATH.
+- The three storage tests also passed with their temporary files on a separately mounted, writable APFS disk image. Physical external media and NAS remain open.
+- In the bundled app, Finder opened a 20 × 30 × 40 mm project on cold launch. With the app open, cancelling the replacement kept that scene. Accepting the next Finder request loaded the expected 70 × 30 × 40 mm project. Command+O and Command+S opened native panels. Command+Z and Command+Shift+Z undid and redid a disposable editor change. The archived app also launched and rendered the project in native fullscreen on the MacBook Pro display.
 
 ## Compatibility assessment
 
 | Area | macOS behavior |
 | --- | --- |
 | Native geometry | Shared Rust engine and pinned C++ dependencies compile for arm64. The Mac uses libc++ through the existing Manifold build. |
-| Rendering and video | WKWebView hosts the existing Three.js renderer. FFmpeg lookup checks the executable directory, the Homebrew and MacPorts prefixes, `/usr/local/bin` and absolute PATH entries. Studio uses its existing WASM encoder fallback if FFmpeg is absent. The production native encoder uses `libx264`. |
-| Slicers | LaunchServices resolves OrcaSlicer, Bambu Studio, PrusaSlicer and Cura by bundle identifier and sends the generated 3MF to the resolved app. Studio reports failed handoffs. App acceptance and slicer import fidelity require checks for each vendor. |
+| Rendering and video | WKWebView hosts the existing Three.js renderer. FFmpeg lookup checks the executable directory, the Homebrew and MacPorts prefixes, `/usr/local/bin` and absolute PATH entries. Studio checks that the encoder can start and uses its bundled WASM encoder when startup fails or FFmpeg is absent. The production native encoder uses `libx264`. |
+| Slicers | Studio first checks conventional bundles in the system and user Applications folders for OrcaSlicer, Bambu Studio, PrusaSlicer and Cura. LaunchServices locates other installations by bundle identifier and delivers the generated 3MF. Studio reports failed handoffs. LaunchServices accepted the test package in OrcaSlicer, Bambu Studio and PrusaSlicer. PrusaSlicer 2.9.8 independently reported a manifold 20 × 30 × 40 mm model. Cura end-to-end testing is open because its disk image asks for license acceptance. Vendor paint and material mapping remain open. |
 | Documents and file I/O | Finder associates `.swh` with Studio. Finder deliveries queue until the editor is ready. Opening over a populated scene asks for confirmation. File menu uses Command+O and Command+S. Tauri supplies native file dialogs and the fullscreen menu action. |
 | Persistent data | Existing atomic saves stage on the destination volume. Studio retains its portable project format and recovery generations. External SSD, SMB/NAS permissions and disconnect recovery require dedicated fixtures. |
-| Desktop usability | Trackpad gestures, Retina behavior across displays, native menu/undo interaction, sustained memory pressure and crash reporting require further qualification. |
+| Desktop usability | Physical trackpad gestures, Retina behavior across displays, sustained memory pressure and crash reporting require further qualification. |
 | Distribution | Local ad hoc signing supports development. Developer ID signing, notarization and clean-machine Gatekeeper acceptance are release gates. |
 
 ### Hardware and measurements
 
-December 13, 2026. MacBook Pro Mac16,1, Apple M4 with 10 CPU cores and 10 GPU cores, 24 GB unified memory, 129 GiB available on the internal volume at inventory. macOS 27.0.1 (26A434), Xcode 27.2 (27B52), Rust 1.100.1, Node 24.24.0, CMake 4.5.1 and FFmpeg 6.1.1. Figures are individual runs on this host.
+December 13, 2026. MacBook Pro Mac16,1, Apple M4 with 10 CPU cores and 10 GPU cores, 24 GB unified memory, 129 GiB available on the internal volume at inventory. macOS 27.0.1 (26A434), Xcode 27.2 (27B52), Rust 1.100.1, Node 24.24.0, CMake 4.5.1 and FFmpeg 6.0 (ffmpeg-static b6.1.1 asset). Figures are individual runs on this host.
 
 | Workload | Result |
 | --- | --- |
+| Release engine, 1,046,528 triangles | Binary STL import 23 ms, mesh analysis 116 ms, verified 3MF export 673 ms, 3MF import 356 ms. Per-operation engine process peak RSS was 124, 106, 242 and 213 MiB, respectively. The timings are inside the native engine. |
+| Release engine, Boolean, segmentation and simplification | Union of two overlapping spheres with 32,256 total triangles took 51 ms and 24 MiB peak RSS. Segmentation of a 16,128-triangle sphere took 34 ms and 15 MiB. Simplifying 65,024 triangles to 50% took 17 ms and 16 MiB. |
+| Synthetic library index | 220,180 supplied path records loaded in 41 ms. Three searches took 1.8 ms. This measures metadata ingestion and search, separate from directory scanning and thumbnail rendering. |
+| Release WKWebView, 1,046,528 triangles | 169 ms elapsed for inspection, 60 ms for orientation and 688 ms for verified 3MF export. Two-sample, 1200 × 1200 path trace took 544 ms. The first optimized run recorded 592 MiB peak RSS for the timed process. WebKit's separate GPU and content services require separate sampling. |
 | Chromium rendering | Apple M4 through ANGLE Metal. Nine renders across three materials and 512 × 512, 768 × 432 and 432 × 768. Minimum observed foreground margin was 81 px. |
 | Chromium 2,208,960-triangle edit | Checkpoint 1,657 ms, restore 533 ms, diagnostic 1,569 ms. Chromium reported up to 658 MiB JS heap during these measurements. |
+| WKWebView 1920 × 1080 turntable | Four rendered and encoded frames took 684 ms via native FFmpeg and 1,141 ms via the bundled encoder in separate debug runs. |
 | Synthetic H.264 encoding, 120 frames at 1920 × 1080 | VideoToolbox 1.04 s and 83 MiB peak RSS. libx264 1.07 s and 564 MiB peak RSS. These are FFmpeg-only runs with different rate-control settings. Encoding quality and end-to-end application speed remain open. |
 
 ### P2 evaluation

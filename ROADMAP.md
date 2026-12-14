@@ -2,6 +2,8 @@
 
 Feature review of the Windows 0.2.1 candidate, December 2026. These are recommendations for future releases. The numbering gives the suggested implementation order within each group.
 
+See the [0.3 implementation record](IMPLEMENTATION.md) and [0.4 cross-platform checklist](docs/production.md) before picking up a task. The original acceptance cases below remain the targets.
+
 ## Where the product stands
 
 A user can find a local mesh, repair it, create a printable variant, cut it to fit, assign colors, render it and publish the result. The biggest uncertainty is what survives each transition. A model can keep its dimensions yet land on the edge of a plate. A valid assembly can lose vendor settings. A successful Boolean can replace painted triangles. The first milestone should make those changes visible before the user commits to them.

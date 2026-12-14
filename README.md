@@ -169,6 +169,15 @@ npm run test:desktop
 
 For the 14 browser suites, build the frontend with `npm run build`, then start `npm run preview -- --port 4174 --strictPort`. In another terminal at the repository root, run `node tools/run-browser-tests.mjs`. Keep the preview files unchanged during the run. See [reproduction instructions](QUALIFICATION.md#reproduce) for optional slicing, video, extended batch, and benchmark checks.
 
+## Development build · 0.4.0
+
+The current source includes work beyond the public downloads. See the [cross-platform checklist](docs/production.md) for test coverage and release limits.
+
+- **Library → Large library browser** stores multiple folder snapshots on this device. Search offline, narrow by format or size, save searches and refresh a single folder. Forgetting a folder removes its index only.
+- **Print → 3MF compatibility** can change a title, description or designer on a copy of the original package. This excludes scene edits. When exporting edited geometry, review the loss warning and choose whether to keep standard document fields.
+- **Project checkpoints** can export a verified project or remove a checkpoint and reclaim unshared data.
+- **Batch** records results in a local SQLite database. Use the same inputs and settings with Resume. The desktop RAM reserve can pause before the next model loads.
+
 ## What's next
 
 The [roadmap](ROADMAP.md) lists 20 enhancements. The [implementation notes](IMPLEMENTATION.md) explain where to find them in 0.3.0 and which checks still need real slicer files or physical prints.

@@ -120,15 +120,50 @@ export function installRevisions(context, { section, action, selected }) {
     panel.querySelector('pre').textContent =
       changes.join('\n') || 'Matching dimensions, transforms, materials and recipes';
   });
-  action(panel, 'Restore A', async () => {
-    const version = await get('rev-a'),
-      files = {};
+  async function verifiedBytes(version) {
+    const files = Object.create(null);
     for (const [path, key] of version.entries) {
       const block = await request(db.transaction('blocks').objectStore('blocks').get(key));
       if (!block || (await digest(block)) !== key) throw Error('Missing or damaged checkpoint data');
       files[path] = block;
     }
-    await restoreProject(zipSync(files, { level: 0 }), 'Restore checkpoint');
+    return zipSync(files, { level: 0 });
+  }
+  action(panel, 'Export A as project', async () => {
+    const version = await get('rev-a');
+    if (await context.saveBytes(await verifiedBytes(version), 'checkpoint.swh'))
+      return 'Verified checkpoint exported';
+  });
+  action(panel, 'Delete A', async () => {
+    const version = await get('rev-a');
+    if (!confirm('Permanently delete the local checkpoint “' + version.name + '”?')) return;
+    // Read surviving references and free blocks in one write transaction. No
+    // asynchronous crypto or file prompts while IndexedDB holds the lock.
+    const tx = db.transaction(['versions', 'blocks'], 'readwrite');
+    const versions = tx.objectStore('versions');
+    const blocks = tx.objectStore('blocks');
+    const candidates = new Set(version.entries.map(([,key]) => key));
+    versions.delete(version.id);
+    const cursor = versions.openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (row) {
+        for (const [,key] of row.value.entries) candidates.delete(key);
+        row.continue();
+      } else {
+        for (const key of candidates) blocks.delete(key);
+      }
+    };
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    await refresh();
+    return 'Checkpoint removed · ' + candidates.size + ' unused blocks released';
+  });
+  action(panel, 'Restore A', async () => {
+    const version = await get('rev-a');
+    await restoreProject(await verifiedBytes(version), 'Restore checkpoint');
     return 'Restored ' + version.name;
   });
 
@@ -214,7 +249,9 @@ export function installRevisions(context, { section, action, selected }) {
     const { parent, source, file, hash, choices } = stage;
     const updates = [];
     const basedOn = crypto.randomUUID();
-    parent.userData = { sourceId: basedOn, sourceHash: hash };
+    const imported = parent.children[0]?.userData;
+    parent.userData = { sourceId: basedOn, sourceHash: hash,
+      packageReport: imported?.packageReport, document3mf: imported?.document3mf };
     const root = new T.Group();
     root.matrixAutoUpdate = false;
     root.matrix.copy(viewer.model.matrixWorld);

@@ -77,3 +77,21 @@ jobs:
           }
           ./tools/signing/Test-Verification.ps1 -Directory $dir -Version $tag.Substring(1) -AllowRetired:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
           "Verified all three signed Windows artifacts for $tag against the project certificate." >> $env:GITHUB_STEP_SUMMARY
+  mac-package:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Verify paired Mac disk image and notarization
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          name="STLWarehouse.Studio_${TAG#v}_arm64.dmg"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p "$name" -p SHA256SUMS
+          grep -Fxi "$(shasum -a 256 "$name")" SHA256SUMS
+          codesign --verify --strict "$name"
+          xcrun stapler validate "$name"
+          spctl --assess --type open --context context:primary-signature "$name"

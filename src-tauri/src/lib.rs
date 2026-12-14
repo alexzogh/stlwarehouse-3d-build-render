@@ -1,5 +1,6 @@
 mod batch;
 mod catalog;
+mod queue;
 mod engine;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -190,6 +191,11 @@ pub fn run() {
             batch::list_models_in_folder,
             catalog::catalog_scan,
             catalog::catalog_page,
+            catalog::catalog_forget,
+            queue::queue_load,
+            queue::queue_start,
+            queue::queue_record,
+            queue::memory_available,
             batch::read_model_file,
             batch::read_model_bytes,
             batch::file_digest,

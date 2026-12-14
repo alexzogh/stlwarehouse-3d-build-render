@@ -11,6 +11,9 @@ case "$APPLE_SIGNING_IDENTITY" in
   *) echo 'A Developer ID Application signing identity is required.' >&2; exit 1 ;;
 esac
 export APPLE_SIGNING_IDENTITY
+node tools/version.mjs
+revision="$(git rev-parse HEAD)"
+test -z "$(git status --porcelain)" || { echo "Commit changes before signing" >&2; exit 1; }
 
 # Use Tauri for signing the app during packaging. Use the named Keychain
 # profile for the outer DMG submission so credentials stay out of the shell.
@@ -28,4 +31,11 @@ xcrun notarytool submit "$image" --keychain-profile "$STUDIO_NOTARY_PROFILE" --w
 xcrun stapler staple "$image"
 xcrun stapler validate "$image"
 spctl --assess --type open --context context:primary-signature "$image"
-shasum -a 256 "$image"
+test "$version" = "$(node -p "require('./package.json').version")"
+test "$(git rev-parse HEAD)" = "$revision" && test -z "$(git status --porcelain)"
+stage="$(mktemp -d src-tauri/target/mac-signed.XXXXXXXX)"
+name="STLWarehouse.Studio_${version}_arm64.dmg"
+cp "$image" "$stage/$name"
+(cd "$stage" && shasum -a 256 "$name" > SHA256SUMS)
+printf '{"version":"%s","revision":"%s","notarized":true}\n' "$version" "$revision" > "$stage/build.json"
+echo "Verified Mac package and receipt in $stage"

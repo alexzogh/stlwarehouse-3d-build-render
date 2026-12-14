@@ -22,7 +22,15 @@ if (folder) {
   globalThis.window = {
     __TAURI_INTERNALS__: {
       transformCallback() {},
-      invoke(cmd, { path }) {
+      invoke(cmd, { path, job, model, status, proof }) {
+        if (cmd === 'queue_load') return JSON.parse(localStorage.getItem() || '[]');
+        if (cmd === 'queue_start') return localStorage.setItem('', JSON.stringify([job]));
+        if (cmd === 'queue_record') {
+          const [saved] = JSON.parse(localStorage.getItem());
+          saved.items[model] = status;
+          saved.proofs[model] = proof;
+          return localStorage.setItem('', JSON.stringify([saved]));
+        }
         assert.equal(cmd, 'file_digest');
         return hash(path);
       },
@@ -31,7 +39,7 @@ if (folder) {
   const models = ['one', 'two'].map((name) => ({ path: join(folder, name), name, size: 3, modifiedMs: 1 }));
   const job = await prepareBatch(folder, models, ['screenshot'], process.argv[3], ['test']);
   if (process.argv[3] === 'new') {
-    job.record(models[0], 'done', {
+    await job.record(models[0], 'done', {
       input: hash(models[0].path),
       outputs: [{ path: join(folder, 'image'), hash: hash(join(folder, 'image')) }],
     });

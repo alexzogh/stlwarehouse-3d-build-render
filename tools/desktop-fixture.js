@@ -123,7 +123,7 @@
     const video=await window.__psv.render360Video(viewer,{...videoSize,duration:1,fps:4});
     const videoMs = elapsed(videoStart);
     if(String.fromCharCode(...video.slice(4,8))!=='ftyp') throw Error('Invalid video');
-    if (mac) {
+    {
       await saveTestFile({kind:'Dialog',name:'turntable.mp4'}, video);
       const input = folder + '/Bâtch fixtures #1';
       for (const [i,width] of [10,20,30].entries()) {
@@ -136,6 +136,19 @@
       const index = await send('catalog_page',{query:'part',offset:0});
       metrics.catalogMs = elapsed(started);
       if (index.total !== 3) throw Error('Native catalog returned '+index.total+' files');
+      const scoped = await send('catalog_page',{query:'part',offset:0,root:input});
+      if (scoped.total !== 3 || !scoped.roots.some(r => r.path === input)) throw Error('Folder snapshot missing');
+      const filtered = await send('catalog_page',{query:'',offset:0,filters:{format:'3mf'}});
+      if (filtered.total !== 0) throw Error('Format filter ignored');
+      const library = document.querySelector('[data-format]').closest('details');
+      library.open = true;
+      await wait(() => library.querySelectorAll('.library-card').length === 3);
+      library.querySelector('[data-min]').value = '10';
+      library.querySelector('[data-min]').oninput();
+      await wait(() => library.querySelector('output').textContent.startsWith('0 matching'));
+      library.open = false;
+      await send('catalog_forget',{folder:input});
+      if ((await send('catalog_page',{query:'',offset:0})).indexed !== 0) throw Error('Forget failed');
       const original = viewer.getObjects()[0];
       const selection = viewer.selected;
       click('btn-batch-folder');
@@ -147,6 +160,8 @@
       started = performance.now();
       await tool('btn-batch-run','batch-status','3/3 succeeded');
       metrics.batchMs = elapsed(started);
+      const [job] = await send('queue_load',{});
+      if (Object.keys(job.proofs).length !== 3) throw Error('Missing durable batch records');
       if (viewer.getObjects()[0] !== original || viewer.selected !== selection)
         throw Error('Batch altered the active editor scene');
       document.getElementById('batch-mode').value = 'resume';
@@ -179,7 +194,7 @@
     }
     await tool('btn-project-open','project-status','Opened');
     if(viewer.getObjects().at(-1).position.x!==20) throw Error('Incremental transform did not round trip');
-    if (mac) {
+    {
       const last = () => viewer.getObjects().at(-1);
       sceneManager.history.clear();
       started = performance.now();

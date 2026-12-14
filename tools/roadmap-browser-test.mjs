@@ -1,4 +1,4 @@
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8, zipSync, strToU8 } from 'fflate';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 import { chromePath } from './chrome-path.mjs';
@@ -44,14 +44,20 @@ try {
   const archive = await page.evaluate(async () => [...new Uint8Array(await window.plateFile.arrayBuffer())]);
   const files = unzipSync(new Uint8Array(archive));
   assert.equal(JSON.parse(strFromU8(files['inventory.json'])).length, 1);
+  const source = unzipSync(files['plate-001.3mf']);
+  const model = '3D/3dmodel.model';
+  source[model] = strToU8(strFromU8(source[model]).replace('<resources>',
+    '<metadata name="Title">A &amp; B</metadata><metadata name="Private">omit</metadata><resources>'));
   const bounds = await page.evaluate(
     async (input) => {
       const { viewer, THREE } = window.__psv;
       const { object } = await viewer.parseModelData(new Uint8Array(input).buffer, 'plate.3mf');
+      const metadata = object.userData.document3mf;
+      if (metadata?.Title !== 'A & B' || metadata.Private) throw Error('Document import failed');
       const b = new THREE.Box3().setFromObject(object);
       return [...b.min.toArray(), ...b.getSize(new THREE.Vector3()).toArray()];
     },
-    [...files['plate-001.3mf']],
+    [...zipSync(source)],
   );
   assert.ok(
     bounds.slice(0, 3).every((n) => n >= -1e-5),
@@ -77,6 +83,10 @@ try {
   await ready();
   await page.evaluate(() => (document.getElementById('rev-a').closest('details').open = true));
   await page.waitForFunction(() => document.getElementById('rev-a').length === 2);
+  assert.match(await click('Export A as project'), /Verified checkpoint exported/);
+  page.once('dialog', dialog => dialog.accept());
+  assert.match(await click('Delete A'), /Checkpoint removed/);
+  assert.equal(await page.$eval('#rev-a', e => e.length), 1);
   await page.select(
     '#rev-a',
     await page.$eval('#rev-a', (e) => [...e.options].find((o) => o.text.startsWith('first')).value),

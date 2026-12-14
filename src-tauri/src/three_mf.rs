@@ -385,6 +385,126 @@ fn verify_doc(doc: Document, meshes: &[Mesh]) -> Result<()> {
     Ok(())
 }
 
+// Only change one top-level document field. Do not serialize the vendor's XML
+// tree or rebuild meshes: extension namespaces and triangle order matter.
+fn annotate_xml(xml: &[u8], key: &str, value: &str) -> Result<Vec<u8>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut opening = None;
+    let mut range = None;
+    let mut depth = 0usize;
+    let insertion = loop {
+        let before = reader.buffer_position() as usize;
+        if before > 1024 * 1024 {
+            return Err("3MF header exceeds 1 MiB".into());
+        }
+        let event = reader.read_event()?;
+        match &event {
+            Event::DocType(_) | Event::Eof => return Err("Unsupported 3MF document header".into()),
+            Event::Start(tag) | Event::Empty(tag) => {
+                if depth == 0 {
+                    if tag.name().as_ref() != b"model" {
+                        return Err("Expected a default-namespace model".into());
+                    }
+                } else if depth == 1 && tag.name().as_ref() == b"resources" {
+                    break before;
+                } else if depth == 1
+                    && tag.name().as_ref() == b"metadata"
+                    && attribute(tag, b"name")?.as_deref() == Some(key)
+                {
+                    if range.is_some() {
+                        return Err("Multiple values exist for this document field".into());
+                    }
+                    if matches!(event, Event::Empty(_)) {
+                        range = Some((before, reader.buffer_position() as usize, true));
+                    } else {
+                        opening = Some(reader.buffer_position() as usize);
+                    }
+                } else if opening.is_some() {
+                    return Err("Structured metadata cannot be replaced".into());
+                }
+                if matches!(event, Event::Start(_)) {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => {
+                depth = depth.checked_sub(1).ok_or("Unbalanced model header")?;
+                if depth == 1 {
+                    if let Some(start) = opening.take() {
+                        range = Some((start, before, false));
+                    }
+                }
+            }
+            _ => {}
+        }
+    };
+    let value = quick_xml::escape::escape(value);
+    let (start, end, wrap) = range.unwrap_or((insertion, insertion, true));
+    let text = if wrap {
+        format!(r#"<metadata name="{key}">{value}</metadata>"#)
+    } else {
+        value.into_owned()
+    };
+    Ok([&xml[..start], text.as_bytes(), &xml[end..]].concat())
+}
+
+pub(super) fn annotate(input: &[u8], params: &serde_json::Value) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let key = params["field"].as_str().ok_or("Choose a document field")?;
+    let value = params["value"].as_str().ok_or("Enter text")?;
+    if !matches!(key, "Title" | "Description" | "Designer")
+        || value.trim().is_empty()
+        || value.len() > 16384
+        || value
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+    {
+        return Err("Unsupported document field or value".into());
+    }
+    let mut archive = zip::ZipArchive::new(Cursor::new(input))?;
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut seen = HashSet::new();
+    let mut edited = None;
+    for i in 0..archive.len() {
+        let file = archive.by_index(i)?;
+        let name = file.name().to_owned();
+        let normalized = name.to_ascii_lowercase();
+        if file.enclosed_name().is_none()
+            || !seen.insert(normalized.clone())
+            || normalized.contains("_xmlsignatures/")
+            || normalized.ends_with(".psdsxs")
+        {
+            return Err("Cannot edit signed or ambiguous packages".into());
+        }
+        if normalized == "3d/3dmodel.model" {
+            if file.size() > 256 * 1024 * 1024 {
+                return Err("Source model exceeds 256 MiB".into());
+            }
+            let mut xml = Vec::new();
+            let size = file.size();
+            file.take(size + 1).read_to_end(&mut xml)?;
+            if xml.len() as u64 != size {
+                return Err("Source length mismatch".into());
+            }
+            std::str::from_utf8(&xml)?;
+            let output = annotate_xml(&xml, key, value)?;
+            entry(&mut writer, &name)?;
+            writer.write_all(&output)?;
+            edited = Some((name, output));
+        } else {
+            writer.raw_copy_file(file)?;
+        }
+    }
+    let (name, xml) = edited.ok_or("Expected 3D/3dmodel.model")?;
+    let result = writer.finish()?.into_inner();
+    let mut check = zip::ZipArchive::new(Cursor::new(&result))?;
+    let mut verified = Vec::new();
+    check.by_name(&name)?.read_to_end(&mut verified)?;
+    if check.len() != archive.len() || verified != xml {
+        return Err("Package verification failed".into());
+    }
+    Ok(result)
+}
+
 pub(super) fn read(bytes: &[u8]) -> Result<Vec<u8>> {
     let data = unpack(bytes, false)?;
     let mut input = data.as_slice();

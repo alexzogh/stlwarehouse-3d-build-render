@@ -504,6 +504,7 @@ pub fn process(mut input: &[u8]) -> Result<Vec<u8>> {
     match request.operation.as_str() {
         "save-project" => return archive::save(&request.files, input),
         "read-3mf" => return three_mf::read(input),
+        "annotate-3mf" => return three_mf::annotate(input, &request.params),
         "unpack-project" => return unpack(input, true),
         "unpack-3mf" => return unpack(input, false),
         "read-stl" => return read_stl(input, scale),

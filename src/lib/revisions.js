@@ -249,7 +249,9 @@ export function installRevisions(context, { section, action, selected }) {
     const { parent, source, file, hash, choices } = stage;
     const updates = [];
     const basedOn = crypto.randomUUID();
-    parent.userData = { sourceId: basedOn, sourceHash: hash };
+    const imported = parent.children[0]?.userData;
+    parent.userData = { sourceId: basedOn, sourceHash: hash,
+      packageReport: imported?.packageReport, document3mf: imported?.document3mf };
     const root = new T.Group();
     root.matrixAutoUpdate = false;
     root.matrix.copy(viewer.model.matrixWorld);

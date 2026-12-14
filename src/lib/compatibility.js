@@ -1,3 +1,4 @@
+import { desktopEngine, runEngine } from './engine.js';
 import { unzipSync, strFromU8 } from 'fflate';
 
 const packages = new WeakMap();
@@ -32,7 +33,7 @@ function readHeader(xml) {
 
 export function exportReview(objects, include) {
   const imported = objects.filter(o => o.userData.packageReport);
-  const metadata = include && objects.length === 1 ? printableMetadata(objects[0].userData.document3mf) : {};
+  const metadata = include && imported.length === 1 && objects.length === 1 ? printableMetadata(objects[0].userData.document3mf) : {};
   const names = Object.keys(metadata);
   const lines = imported.slice(0, 10).map(o =>
     (o.userData.sceneName || o.name || '3MF').slice(0, 100) + ' — ' + String(o.userData.packageReport).split('\n')[0]);
@@ -112,4 +113,19 @@ export function installCompatibility({ saveBytes }, { section, action, selected 
     if (!bytes) throw Error('Reopen the original 3MF to copy the vendor package');
     if (await saveBytes(bytes, 'original.3mf')) return 'Original package copied without scene edits';
   });
+  if (desktopEngine()) {
+    panel.insertAdjacentHTML('beforeend',
+      '<label>Original package field<select><option>Title</option><option>Description</option><option>Designer</option></select></label>' +
+      '<input aria-label="Replacement document text" maxlength="4096" placeholder="Replacement text">' +
+      '<small>Changes one field in the imported file. Geometry and slicer files stay as imported. Scene edits are excluded.</small>');
+    action(panel, 'Save source copy with field change', async () => {
+      const input = packages.get(selected());
+      if (!input) throw Error('Reopen the original 3MF to edit its document fields');
+      const field = panel.querySelector('select').value;
+      const value = panel.querySelector('input').value.trim();
+      if (!value) throw Error('Enter the replacement text');
+      const {bytes} = await runEngine('annotate-3mf',{files:{input},params:{field,value}});
+      if (await saveBytes(bytes, 'annotated.3mf')) return 'Source copy saved with updated ' + field;
+    });
+  }
 }

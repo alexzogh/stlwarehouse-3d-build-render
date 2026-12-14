@@ -1,7 +1,7 @@
 // Build with cargo build --release --manifest-path src-tauri/Cargo.toml --example engine-check
 import * as T from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8, zipSync, strToU8 } from 'fflate';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -95,6 +95,15 @@ try {
   const documentFields = {metadata:{Title:'A & B <prototype>', Designer:'Ana', privateKey:'omit-me'}};
   for (const archive of [run('3mf',packageOptions(objects, documentFields)),build3MF(objects, documentFields).bytes]) {
     const xml = strFromU8(unzipSync(archive)['3D/3dmodel.model']);
+    const extras = { ...unzipSync(archive), 'Metadata/project_settings.config':strToU8('{"filament":"red"}') };
+    const change = (files,field) => ({files:{input:zipSync(files)},params:{field,value:'B & <C>'}});
+    const annotated = unzipSync(run('annotate-3mf', change(extras,'Title')));
+    assert.equal(strFromU8(annotated['3D/3dmodel.model']),xml.replace('A &amp; B &lt;prototype&gt;','B &amp; &lt;C&gt;'));
+    assert.equal(strFromU8(annotated['Metadata/project_settings.config']),'{"filament":"red"}');
+    const added = unzipSync(run('annotate-3mf',change(extras,'Description')));
+    assert.equal(strFromU8(added['3D/3dmodel.model']),xml.replace('<resources>', '<metadata name="Description">B &amp; &lt;C&gt;</metadata><resources>'));
+    rejects(enginePacket('annotate-3mf',change(extras,'unit')).packet,/Unsupported document/);
+    rejects(enginePacket('annotate-3mf',change({...extras,'_xmlsignatures/sig.xml':new Uint8Array()},'Title')).packet,/signed/);
     const unpacked = unpackRecords(run('unpack-3mf',{files:{input:archive}}));
     assert.equal(strFromU8(unpacked['3D/3dmodel.model']),xml);
     assert.ok(xml.includes('<metadata name="Title">A &amp; B &lt;prototype&gt;</metadata>'));

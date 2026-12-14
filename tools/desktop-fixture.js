@@ -37,7 +37,7 @@
     metrics.small3mfImportMs = elapsed(started);
     const dimensions=new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3()).toArray();
     if (String(dimensions)!=='100,40,30') throw Error('Incorrect dimensions '+dimensions);
-    const objText = window.__psv.batch2.exporters.objectToOBJ(box);
+    const objText = window.__psv.build.batch2.exporters.objectToOBJ(box);
     const obj = await viewer.parseModelData(objText,'box.obj');
     const objDimensions = new THREE.Box3().setFromObject(obj.object).getSize(new THREE.Vector3()).toArray();
     if (String(objDimensions)!=='100,40,30') throw Error('Incorrect OBJ dimensions '+objDimensions);

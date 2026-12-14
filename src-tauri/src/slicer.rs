@@ -1,6 +1,8 @@
 //! Launch only supported slicers with a locally generated 3MF document.
 #[cfg(any(windows, test))]
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(windows, target_os = "macos", test))]
+use std::path::PathBuf;
 use std::{io::Write, process::Command};
 
 pub(crate) fn open(slicer: &str, bytes: &[u8]) -> Result<String, String> {
@@ -45,15 +47,42 @@ fn launch_command(slicer: &str) -> Option<Command> {
 
 #[cfg(target_os = "macos")]
 fn launch_command(slicer: &str) -> Option<Command> {
-    let bundle = match slicer {
-        "OrcaSlicer" => "com.orcaslicer.OrcaSlicer",
-        "Bambu Studio" => "com.bambulab.bambu-studio",
-        "PrusaSlicer" => "com.prusa3d.slic3r",
-        "Cura" => "nl.ultimaker.cura",
+    let system = PathBuf::from("/Applications");
+    let user = dirs::home_dir().map(|home| home.join("Applications"));
+    macos_slicer_command(slicer, std::iter::once(system).chain(user))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_slicer_command(slicer: &str, roots: impl IntoIterator<Item = PathBuf>) -> Option<Command> {
+    let (bundle, names): (_, &[_]) = match slicer {
+        "OrcaSlicer" => ("com.orcaslicer.OrcaSlicer", &["OrcaSlicer.app"]),
+        "Bambu Studio" => (
+            "com.bambulab.bambu-studio",
+            &["BambuStudio.app", "Bambu Studio.app"],
+        ),
+        "PrusaSlicer" => (
+            "com.prusa3d.slic3r",
+            &["PrusaSlicer.app", "Original Prusa Drivers/PrusaSlicer.app"],
+        ),
+        "Cura" => (
+            "nl.ultimaker.cura",
+            &["UltiMaker Cura.app", "Ultimaker Cura.app", "Cura.app"],
+        ),
         _ => return None,
     };
+    // Prefer normal installations when development copies share a bundle ID.
+    // LaunchServices can still resolve applications in other locations.
+    let installed = roots
+        .into_iter()
+        .flat_map(|root| names.iter().map(move |name| root.join(name)))
+        .find(|path| path.join("Contents/Info.plist").is_file());
     let mut command = Command::new("/usr/bin/open");
-    command.args(["-b", bundle, "--"]);
+    if let Some(path) = installed {
+        command.arg("-a").arg(path);
+    } else {
+        command.args(["-b", bundle]);
+    }
+    command.arg("--");
     Some(command)
 }
 
@@ -122,13 +151,27 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_launch_uses_the_selected_bundle() {
-        let command = launch_command("OrcaSlicer").unwrap();
+        let command = macos_slicer_command("OrcaSlicer", []).unwrap();
         assert_eq!(command.get_program(), "/usr/bin/open");
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
             ["-b", "com.orcaslicer.OrcaSlicer", "--"]
         );
-        assert!(launch_command("unsupported").is_none());
+        assert!(macos_slicer_command("unsupported", []).is_none());
+
+        let root = tempfile::tempdir().unwrap();
+        let installed = root.path().join("OrcaSlicer.app");
+        fs::create_dir_all(installed.join("Contents")).unwrap();
+        fs::write(installed.join("Contents/Info.plist"), []).unwrap();
+        let command = macos_slicer_command("OrcaSlicer", [root.path().into()]).unwrap();
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [
+                std::ffi::OsStr::new("-a"),
+                installed.as_os_str(),
+                std::ffi::OsStr::new("--")
+            ]
+        );
     }
 
     #[cfg(target_os = "macos")]
